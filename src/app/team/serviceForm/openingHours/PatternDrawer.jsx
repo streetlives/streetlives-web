@@ -144,16 +144,6 @@ function PatternDrawer({
                       />
                     </div>
                     <NextDayTag range={range} />
-                    <label className="oh-note" htmlFor={`${titleId}-note-${i}`}>
-                      Note shown to clients (optional)
-                      <input
-                        id={`${titleId}-note-${i}`}
-                        className="oh-input"
-                        placeholder="e.g. Please arrive by 1 PM"
-                        value={range.description}
-                        onChange={e => onEdit(updateRange, i, { description: e.target.value })}
-                      />
-                    </label>
                   </div>
                 ))}
                 {errorOn('ranges') && (
@@ -181,6 +171,23 @@ function PatternDrawer({
               >
                 + Add a time range (like a lunch break)
               </button>
+            </div>
+
+            <div className="oh-field">
+              <label htmlFor={`${titleId}-note`} className="oh-label">
+                Note shown to clients <span className="oh-optional">(optional)</span>
+              </label>
+              <input
+                id={`${titleId}-note`}
+                className="oh-input"
+                placeholder="e.g. Please arrive by 1 PM"
+                aria-describedby={`${titleId}-note-help`}
+                value={card.description}
+                onChange={e => onEdit(updateCard, { description: e.target.value })}
+              />
+              <span id={`${titleId}-note-help`} className="oh-help">
+                One note for the whole day, not for each time range.
+              </span>
             </div>
 
             {!errors.length && (
@@ -424,8 +431,8 @@ PatternDrawer.propTypes = {
     ranges: PropTypes.arrayOf(PropTypes.shape({
       opensAt: PropTypes.string,
       closesAt: PropTypes.string,
-      description: PropTypes.string,
     })),
+    description: PropTypes.string,
     freq: PropTypes.oneOf(['WEEKLY', 'MONTHLY']),
     interval: PropTypes.number,
     weeks: PropTypes.arrayOf(PropTypes.string),
