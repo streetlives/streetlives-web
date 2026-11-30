@@ -1,7 +1,7 @@
 import React from 'react';
 import { mount } from 'enzyme';
 import SchedulePreview from './SchedulePreview';
-import { readSchedule } from './recurrence';
+import { EMPTY_SCHEDULE, newClosure, readSchedule } from './recurrence';
 
 const saturdays = readSchedule([{
   weekday: 'Saturday', opensAt: '09:00', closesAt: '17:00', freq: 'WEEKLY', byday: 'SA',
@@ -27,6 +27,23 @@ describe('SchedulePreview', () => {
 
     day('Saturday, Nov 21').simulate('click');
     expect(notice()).toBe('');
+  });
+
+  it('doesn\'t say the day is open after skipping a closure, as it may still be closed', () => {
+    const onSkipClosure = jest.fn();
+    const wrapper = mount(<SchedulePreview
+      schedule={{ ...EMPTY_SCHEDULE, closures: [newClosure({ monthDays: '24' })] }}
+      onSkipClosure={onSkipClosure}
+      today="2026-12-01"
+    />);
+
+    wrapper.find('button.oh-cal-day')
+      .filterWhere(b => b.prop('aria-label').startsWith('Thursday, Dec 24')).simulate('click');
+    wrapper.find('button').filterWhere(b => b.text() === 'Open as usual this time')
+      .simulate('click');
+    expect(onSkipClosure).toHaveBeenCalledWith(0, '2026-12-24', false);
+    expect(wrapper.find('.oh-day-notice').text())
+      .toBe('✓ Skipped this closure on Thu, Dec 24. Save the hours to keep it.');
   });
 
   it('has no skip button when the hours can\'t be skipped, as for 24/7', () => {

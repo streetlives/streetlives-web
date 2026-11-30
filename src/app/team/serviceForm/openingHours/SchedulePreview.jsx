@@ -212,7 +212,7 @@ function SchedulePreview({
                     onSkipClosure(index, selected, skipped);
                     done(skipped
                       ? `Closed again on ${selectedDay}.`
-                      : `Open as usual on ${selectedDay}.`);
+                      : `Skipped this closure on ${selectedDay}.`);
                   }}
                 >
                   {skipped ? 'Close as usual' : 'Open as usual this time'}
