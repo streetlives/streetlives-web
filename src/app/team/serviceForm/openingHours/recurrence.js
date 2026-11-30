@@ -515,21 +515,49 @@ const every = (interval, unit) => {
 const describeMonthDays = monthDays => joinWithAnd(monthDays.split(',').map(Number)
   .map(n => (n === -1 ? 'last day' : `${ordinal(n)}`)));
 
-// "Mon, Wed and Fri", "Weekdays", "Every day"; lower case inside a sentence.
+// Picked items in order, with 3 or more in a row as one run through: "Mon–Thu and Sat".
+// With `wrap`, a run can go past the end of the list and back to the start: "Sep–Jun".
+function describeRuns(picked, order, wrap = false) {
+  const at = order.map((item, i) => (picked.includes(item) ? i : -1)).filter(i => i >= 0);
+  const next = i => (i + 1) % order.length;
+  const runsOf = indexes => indexes.reduce((runs, i) => {
+    const run = runs[runs.length - 1];
+    if (run && next(run[run.length - 1]) === i) run.push(i);
+    else runs.push([i]);
+    return runs;
+  }, []);
+  let runs = runsOf(at);
+  // Start just after a gap, so a run past the end stays whole, when that makes it long enough.
+  const gap = at.findIndex(i => !at.includes(next(i)));
+  if (wrap && gap >= 0) {
+    const wrapped = runsOf([...at.slice(gap + 1), ...at.slice(0, gap + 1)]);
+    if (wrapped.some(run => run.length >= 3 && run[0] > run[run.length - 1])) runs = wrapped;
+  }
+  const short = i => order[i].slice(0, 3);
+  return joinWithAnd(runs.flatMap(run => (run.length >= 3
+    ? [`${short(run[0])}–${short(run[run.length - 1])}`]
+    : run.map(short))));
+}
+
+// "Mon, Wed, and Fri", "Mon–Thu", "Weekdays", "Every day"; lower case inside a sentence.
 function describeDays(days, inSentence = false) {
   const sorted = sortDays(days);
-  let text = joinWithAnd(sorted.map(day => day.slice(0, 3)));
+  let text = describeRuns(sorted, DAYS);
   if (sorted.length === 7) text = 'Every day';
   if (sorted.join() === DAYS.slice(0, 5).join()) text = 'Weekdays';
   if (sorted.join() === DAYS.slice(5).join()) text = 'Weekends';
-  return inSentence && !/^[A-Z][a-z]{2}( |,|$)/.test(text) ? text.toLowerCase() : text;
+  return inSentence && !/^[A-Z][a-z]{2}( |,|–|$)/.test(text) ? text.toLowerCase() : text;
 }
 
-const describeMonths = months => joinWithAnd(sortMonths(months)
-  .map(month => MONTHS[Number(month) - 1].slice(0, 3)));
+// "Jun–Aug", "Sep–Jun", "Jan and Jul".
+const describeMonths = months => describeRuns(
+  sortMonths(months).map(month => MONTHS[Number(month) - 1]),
+  MONTHS,
+  true,
+);
 
 // The repeat rule in words: "Every other week on Sun", "1st and 3rd Sat of every month",
-// "1st week of every month", "The 15th of every other month", "Sat, Jun to Aug only".
+// "1st week of every month", "The 15th of every other month", "Sat, in Jun–Aug".
 export function describeRepeat(card) {
   const interval = Number(card.interval) || 1;
   let text;
@@ -554,9 +582,9 @@ export function describeRepeat(card) {
 }
 
 export const describeDates = ({ validFrom, validTo }) => {
-  if (validFrom && validTo) return `${formatDate(validFrom)} to ${formatDate(validTo)}`;
+  if (validFrom && validTo) return `${formatDate(validFrom)} through ${formatDate(validTo)}`;
   if (validFrom) return `From ${formatDate(validFrom)}`;
-  if (validTo) return `Until ${formatDate(validTo)}`;
+  if (validTo) return `Through ${formatDate(validTo)}`;
   return '';
 };
 
@@ -605,9 +633,9 @@ export function describeClosure(closure) {
   ].filter(Boolean).join('. ');
 }
 
-// "Dec 25, 2026", "Dec 24 – Dec 26, 2026".
+// "Dec 25, 2026", "Dec 24 through Dec 26, 2026".
 export const describeSpecialDates = entry => (entry.validTo && entry.validTo !== entry.validFrom
-  ? `${formatDate(entry.validFrom, false)} – ${formatDate(entry.validTo)}`
+  ? `${formatDate(entry.validFrom, false)} through ${formatDate(entry.validTo)}`
   : formatDate(entry.validFrom));
 
 // "Closed", "Closed on Saturdays", "10AM to 2PM, 4PM to 6PM".
@@ -617,7 +645,7 @@ export const describeSpecialTimes = entry => (entry.closed
     .map(({ opensAt, closesAt }) => `${formatTime(opensAt)} to ${formatTime(closesAt)}`)
     .join(', '));
 
-// "Dec 25, 2026 (Christmas Day): Closed", "Dec 24 – Dec 26, 2026: 10AM to 2PM, 4PM to 6PM",
+// "Dec 25, 2026 (Christmas Day): Closed", "Dec 24 through Dec 26, 2026: 10AM to 2PM, 4PM to 6PM",
 // "Dec 1 – Dec 31, 2026: Closed on Saturdays".
 export function describeSpecialHours(entry) {
   const label = entry.description ? ` (${entry.description})` : '';

@@ -176,7 +176,7 @@ function ExceptionDialog({
                       />
                     </label>
                     <label htmlFor={`${id}-until`} className="oh-note">
-                      Until (optional)
+                      Through (optional)
                       <input
                         id={`${id}-until`}
                         type="date"
@@ -349,7 +349,7 @@ function ExceptionDialog({
                     />
                   </label>
                   <label htmlFor={`${id}-to`} className="oh-note">
-                    Until
+                    Through
                     <input
                       id={`${id}-to`}
                       type="date"

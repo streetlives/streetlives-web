@@ -259,7 +259,8 @@ function PatternDrawer({
               </div>
               {!isMonthly && (
                 <span className="oh-help">
-                  To repeat on certain weeks or days of the month, choose Month.
+                  For certain weeks, like the 2nd Tuesday, choose Month. Each day has its
+                  own setting, so another day can use another week, like the 4th Friday.
                 </span>
               )}
               <FieldError error={errorOn('days')} />

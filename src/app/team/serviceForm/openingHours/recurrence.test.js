@@ -36,7 +36,7 @@ describe('groupAtoms', () => {
     const [card] = groupAtoms(lunchBreak);
     const fridayMorningOnly = removeRangeOnDay(lunchBreak, card, 1, 'Friday');
     expect(summary(fridayMorningOnly)).toEqual([
-      'Mon, Tue, Wed, and Thu: 9AM to 1PM, 2PM to 5PM',
+      'Mon–Thu: 9AM to 1PM, 2PM to 5PM',
       'Fri: 9AM to 1PM',
     ]);
 
@@ -59,7 +59,7 @@ describe('groupAtoms', () => {
     ];
     expect(summary(ended)).toEqual([
       'Weekdays: 9AM to 1PM',
-      'Weekdays: 2PM to 5PM. Until Nov 30, 2026',
+      'Weekdays: 2PM to 5PM. Through Nov 30, 2026',
     ]);
     const endedCard = groupAtoms(ended)[1];
     expect(summary(updateCard(ended, endedCard, { validTo: '' }))).toEqual(summary(card.atoms));
@@ -176,7 +176,7 @@ describe('applySchedule and readSchedule', () => {
         weekday, opensAt: '00:00', closesAt: '23:59', validTo: '2027-01-01',
       })),
     ]).atoms)).toEqual([
-      'Every day: 12AM to 11:59PM. Until Jan 1, 2027',
+      'Every day: 12AM to 11:59PM. Through Jan 1, 2027',
       'Mon: 9PM to 6AM (next day)',
     ]);
   });
@@ -210,7 +210,7 @@ describe('applySchedule and readSchedule', () => {
     };
     const schedule = read([saturdaysInDecember]);
     expect(schedule.specialHours.map(describeSpecialHours))
-      .toEqual(['Dec 1 – Dec 31, 2026: Closed on Saturdays']);
+      .toEqual(['Dec 1 through Dec 31, 2026: Closed on Saturdays']);
     expect(applySchedule(schedule)).toEqual([{ ...saturdaysInDecember, description: null }]);
     expect(describeConflicts({
       ...schedule,
@@ -251,7 +251,22 @@ describe('describeRepeat', () => {
     const [summer] = groupAtoms(atoms(['Saturday'], [['09:00', '17:00']], {
       months: ['6', '7', '8'],
     }));
-    expect(describeRepeat(summer)).toBe('Sat, in Jun, Jul, and Aug');
+    expect(describeRepeat(summer)).toBe('Sat, in Jun–Aug');
+  });
+
+  it('says days and months in a row as one run through', () => {
+    const repeat = (days, extra) =>
+      describeRepeat(groupAtoms(atoms(days, [['09:00', '17:00']], extra))[0]);
+
+    expect(repeat(['Monday', 'Tuesday', 'Wednesday', 'Friday'])).toBe('Mon–Wed and Fri');
+    expect(repeat(['Monday', 'Tuesday', 'Thursday'])).toBe('Mon, Tue, and Thu');
+    expect(repeat(['Tuesday', 'Wednesday', 'Thursday'], { interval: 2 }))
+      .toBe('Every other week on Tue–Thu');
+    expect(repeat(['Saturday'], { months: ['9', '10', '11', '12', '1', '2', '3', '4', '5', '6'] }))
+      .toBe('Sat, in Sep–Jun');
+    expect(repeat(['Saturday'], { months: ['12', '1', '3'] })).toBe('Sat, in Jan, Mar, and Dec');
+    expect(repeat(['Saturday'], { months: ['1', '2', '7', '8', '9'] }))
+      .toBe('Sat, in Jan, Feb, and Jul–Sep');
   });
 });
 
@@ -329,12 +344,12 @@ describe('setDayRanges', () => {
     expect(summary(setDayRanges(changed, 'Wednesday', nineToFive)))
       .toEqual(['Weekdays: 9AM to 5PM']);
     expect(summary(setDayRanges(week, 'Saturday', nineToFive)))
-      .toEqual(['Mon, Tue, Wed, Thu, Fri, and Sat: 9AM to 5PM']);
+      .toEqual(['Mon–Sat: 9AM to 5PM']);
   });
 
   it('closes a day with no ranges', () => {
     expect(summary(setDayRanges(week, 'Friday', [])))
-      .toEqual(['Mon, Tue, Wed, and Thu: 9AM to 5PM']);
+      .toEqual(['Mon–Thu: 9AM to 5PM']);
   });
 
   it('keeps the skipped dates of the day\'s card', () => {

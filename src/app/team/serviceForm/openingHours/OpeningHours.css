@@ -414,6 +414,8 @@
 
 .oh-day-panel { border-top: 1px solid #dcdcd8; padding-top: 14px; display: flex; flex-direction: column; gap: 10px; }
 .oh-day-panel h3 { margin: 0; font-size: 16px; font-weight: 700; }
+.oh-day-notice { color: var(--oh-action-dark); font-weight: 600; font-size: 14px; }
+.oh-day-notice:empty { display: none; }
 .oh-day-item {
   border: 1.5px solid var(--oh-line);
   border-radius: 8px;

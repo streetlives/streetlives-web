@@ -196,7 +196,7 @@ describe('ServiceOpeningHoursEdit', () => {
       wrapper.instance().onDrawerEdit(updateRange, 0, { closesAt: '13:00' });
       expect(cardsOf(wrapper).map(describeCard)).toEqual([
         'Mon, in Jun: 9AM to 1PM',
-        'Tue, Wed, Thu, and Fri: 9AM to 5PM',
+        'Tue–Fri: 9AM to 5PM',
       ]);
     });
 
@@ -251,7 +251,7 @@ describe('ServiceOpeningHoursEdit', () => {
       button('Keep them').simulate('click');
       button('Remove these hours').simulate('click');
       button('Remove').simulate('click');
-      expect(cardsOf(wrapper).map(describeCard)).toEqual(['Tue, Wed, Thu, and Fri: 9AM to 5PM']);
+      expect(cardsOf(wrapper).map(describeCard)).toEqual(['Tue–Fri: 9AM to 5PM']);
       expect(wrapper.state('drawer')).toBe(null);
     });
   });

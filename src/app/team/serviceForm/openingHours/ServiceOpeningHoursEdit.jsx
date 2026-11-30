@@ -559,7 +559,7 @@ class ServiceOpeningHours extends Component {
             <aside className="oh-side" aria-label="Calendar preview">
               <SchedulePreview
                 schedule={this.getSchedule()}
-                onEditCard={active === IS_247_ACTIVE ? () => {} : this.onSkipCardDate}
+                onEditCard={active === IS_247_ACTIVE ? null : this.onSkipCardDate}
                 onSkipClosure={this.onSkipClosure}
                 onAddSpecialHours={this.onAddSpecialHours}
               />
@@ -631,7 +631,7 @@ class ServiceOpeningHours extends Component {
           <SchedulePreview
             schedule={this.getSchedule()}
             viewMode={viewMode}
-            onEditCard={active === IS_247_ACTIVE ? () => {} : this.onSkipCardDate}
+            onEditCard={active === IS_247_ACTIVE ? null : this.onSkipCardDate}
             onSkipClosure={this.onSkipClosure}
           />
         )}
