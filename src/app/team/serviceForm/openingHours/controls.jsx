@@ -196,9 +196,10 @@ export function DateAction({
           if (!disabled) submit();
         }}
       />
-      <button type="button" className="oh-btn" disabled={disabled} onClick={submit}>
+      <button type="button" className="oh-btn oh-primary" disabled={disabled} onClick={submit}>
         {action}
       </button>
+      {!date && <span className="oh-help">Pick a date, then {action}.</span>}
     </span>
   );
 }

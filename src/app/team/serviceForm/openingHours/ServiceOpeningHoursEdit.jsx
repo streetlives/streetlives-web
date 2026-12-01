@@ -243,7 +243,7 @@ class ServiceOpeningHours extends Component {
   onQuickFill = weekdaysOpen => this.onAtoms(atoms => fillWeek(
     atoms,
     weekdaysOpen ? DAYS.slice(0, 5) : [],
-    [{ opensAt: '09:00', closesAt: '17:00', description: '' }],
+    [{ opensAt: '09:00', closesAt: '17:00' }],
   ));
 
   // Opens the holidays and exceptions dialog on a date picked in the calendar.
@@ -559,7 +559,7 @@ class ServiceOpeningHours extends Component {
             <aside className="oh-side" aria-label="Calendar preview">
               <SchedulePreview
                 schedule={this.getSchedule()}
-                onEditCard={active === IS_247_ACTIVE ? () => {} : this.onSkipCardDate}
+                onEditCard={active === IS_247_ACTIVE ? null : this.onSkipCardDate}
                 onSkipClosure={this.onSkipClosure}
                 onAddSpecialHours={this.onAddSpecialHours}
               />
@@ -631,7 +631,7 @@ class ServiceOpeningHours extends Component {
           <SchedulePreview
             schedule={this.getSchedule()}
             viewMode={viewMode}
-            onEditCard={active === IS_247_ACTIVE ? () => {} : this.onSkipCardDate}
+            onEditCard={active === IS_247_ACTIVE ? null : this.onSkipCardDate}
             onSkipClosure={this.onSkipClosure}
           />
         )}

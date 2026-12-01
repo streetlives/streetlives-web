@@ -196,7 +196,7 @@ describe('ServiceOpeningHoursEdit', () => {
       wrapper.instance().onDrawerEdit(updateRange, 0, { closesAt: '13:00' });
       expect(cardsOf(wrapper).map(describeCard)).toEqual([
         'Mon, in Jun: 9AM to 1PM',
-        'Tue, Wed, Thu, and Fri: 9AM to 5PM',
+        'Tue–Fri: 9AM to 5PM',
       ]);
     });
 
@@ -240,6 +240,22 @@ describe('ServiceOpeningHoursEdit', () => {
       expect(wrapper.instance().drawerCard().months).toEqual([]);
     });
 
+    it('has one note, for all of that day\'s time ranges', () => {
+      const updateValue = jest.fn();
+      const evening = { ...saturday, opensAt: '18:00', closesAt: '20:00' };
+      const wrapper = render([saturday, evening], false, updateValue);
+      wrapper.instance().openDrawer(cardsOf(wrapper)[0], null);
+      const note = () => wrapper.find(PatternDrawer).dive()
+        .find({ placeholder: 'e.g. Please arrive by 1 PM' });
+
+      expect(note()).toHaveLength(1);
+      note().simulate('change', { target: { value: 'Bring ID' } });
+      expect(note().prop('value')).toBe('Bring ID');
+      wrapper.instance().updateValue();
+      expect(updateValue.mock.calls[0][0].map(({ description }) => description))
+        .toEqual(['Bring ID', 'Bring ID']);
+    });
+
     it('asks before removing the hours', () => {
       const wrapper = openMonday();
       // One render of the drawer, so it remembers it's asking.
@@ -251,7 +267,7 @@ describe('ServiceOpeningHoursEdit', () => {
       button('Keep them').simulate('click');
       button('Remove these hours').simulate('click');
       button('Remove').simulate('click');
-      expect(cardsOf(wrapper).map(describeCard)).toEqual(['Tue, Wed, Thu, and Fri: 9AM to 5PM']);
+      expect(cardsOf(wrapper).map(describeCard)).toEqual(['Tue–Fri: 9AM to 5PM']);
       expect(wrapper.state('drawer')).toBe(null);
     });
   });

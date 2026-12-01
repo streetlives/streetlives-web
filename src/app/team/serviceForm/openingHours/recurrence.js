@@ -7,7 +7,7 @@
 //   optional end date; skipping some dates. One atom is one saved row. groupAtoms shows them as
 //   cards: days that repeat the same way with the same time ranges share a card, so Mon–Fri
 //   9AM–1PM and 2PM–5PM is one card, a day whose ranges differ gets its own, and it joins again
-//   once they match.
+//   once they match. Each day's hours on a card have one note, saved on every one of its rows.
 // - closures that repeat: "every December 25", "every 4th Thursday of November", "all of
 //   August", "the last Friday of every month". Saved as closed rows with freq.
 // - special hours: dated one-offs ("Christmas Day 2026: 10AM to 2PM") that replace everything
@@ -48,14 +48,20 @@ const codeOf = day => BYDAY_CODES[DAYS.indexOf(day)];
 // What makes atoms repeat the same way; atoms that share all of it can share a card.
 const SETTINGS = ['freq', 'interval', 'weeks', 'monthDays', 'months', 'validFrom', 'validTo',
   'exdates'];
-const pickSettings = item =>
-  SETTINGS.reduce((picked, key) => ({ ...picked, [key]: item[key] }), {});
+// What a card keeps when its days or ranges change: its settings and its note.
+const pickSettings = item => [...SETTINGS, 'description']
+  .reduce((picked, key) => ({ ...picked, [key]: item[key] }), {});
 const settingsKey = item => JSON.stringify(SETTINGS.map(key => item[key]));
-const rangeOf = ({ opensAt, closesAt, description }) => ({ opensAt, closesAt, description });
+const rangeOf = ({ opensAt, closesAt }) => ({ opensAt, closesAt });
 const sameRange = (a, b) => JSON.stringify(rangeOf(a)) === JSON.stringify(rangeOf(b));
-export const atomKey = atom => `${settingsKey(atom)}|${atom.day}|${JSON.stringify(rangeOf(atom))}`;
+export const atomKey = atom =>
+  JSON.stringify([settingsKey(atom), atom.day, rangeOf(atom), atom.description]);
 // A range still being filled in (no opening time) goes last.
 const byOpening = (a, b) => (a.opensAt || '99:99').localeCompare(b.opensAt || '99:99');
+// The one note for a day's atoms. Each time range used to have its own, so this joins any that
+// differ, in order of opening time: "Seniors; Everyone".
+const dayNote = atoms => [...new Set([...atoms].sort(byOpening)
+  .map(atom => atom.description).filter(Boolean))].join('; ');
 
 export const newAtom = (changes = {}) => ({
   day: null,
@@ -153,6 +159,14 @@ function joinSplitOvernight(atoms) {
   });
 }
 
+// Gives a day's atoms that repeat the same way the same note.
+function shareDayNotes(atoms) {
+  const groups = new Map();
+  const keyOf = atom => `${settingsKey(atom)}|${atom.day}`;
+  atoms.forEach(atom => groups.set(keyOf(atom), [...(groups.get(keyOf(atom)) || []), atom]));
+  return atoms.map(atom => ({ ...atom, description: dayNote(groups.get(keyOf(atom))) }));
+}
+
 // The atoms for a repeating-hours row: one per weekday it names.
 function readAtoms(row, today) {
   const settings = {
@@ -229,17 +243,18 @@ const lastDate = row => row.validTo || (isSpecialHours(row) ? row.validFrom : ''
 export function readSchedule(rows, today = nyToday()) {
   const current = rows.filter(row => !lastDate(row) || lastDate(row) >= today);
   return {
-    atoms: dedupe(joinSplitOvernight(current
+    atoms: dedupe(shareDayNotes(joinSplitOvernight(current
       .filter(row => isSeries(toApiRow(row)))
-      .flatMap(row => readAtoms(row, today)))),
+      .flatMap(row => readAtoms(row, today))))),
     closures: current.filter(row => isRecurringClosure(toApiRow(row)))
       .map(row => readClosure(row, today)),
     specialHours: readSpecialHours(current.filter(isSpecialHours)),
   };
 }
 
-// Groups atoms into cards: atoms that repeat the same way, on days with the same time ranges.
-// A card is { ...settings, days, ranges, atoms }, sorted by its first day and opening time.
+// Groups atoms into cards: atoms that repeat the same way, on days with the same time ranges
+// and note. A card is { ...settings, description, days, ranges, atoms }, sorted by its first
+// day and opening time.
 export function groupAtoms(atoms) {
   const bySettings = new Map();
   atoms.forEach((atom) => {
@@ -254,15 +269,21 @@ export function groupAtoms(atoms) {
     const byRanges = new Map();
     byDay.forEach((dayAtoms, day) => {
       const ranges = [...dayAtoms].sort(byOpening).map(rangeOf);
-      const key = JSON.stringify(ranges);
-      const card = byRanges.get(key) || { days: [], atoms: [], ranges };
+      const description = dayNote(dayAtoms);
+      const key = JSON.stringify([ranges, description]);
+      const card = byRanges.get(key) || {
+        days: [], atoms: [], ranges, description,
+      };
       card.days.push(day);
       card.atoms.push(...dayAtoms);
       byRanges.set(key, card);
     });
-    byRanges.forEach(({ days, atoms: cardAtoms, ranges }) => {
+    byRanges.forEach(({
+      days, atoms: cardAtoms, ranges, description,
+    }) => {
       cards.push({
         ...pickSettings(cardAtoms[0]),
+        description,
         days: sortDays(days.filter(Boolean)),
         ranges,
         atoms: cardAtoms,
@@ -280,8 +301,8 @@ export function groupAtoms(atoms) {
     (a.validFrom || '').localeCompare(b.validFrom || ''));
 }
 
-// A key for a card that stays the same while its settings and ranges do.
-export const cardKey = card => `${settingsKey(card)}|${JSON.stringify(card.ranges)}`;
+// A key for a card that stays the same while its settings, ranges and note do.
+export const cardKey = card => JSON.stringify([settingsKey(card), card.ranges, card.description]);
 
 // Edits to the atoms behind `card`; each returns the new list of atoms.
 const replaceCard = (atoms, card, replacement) =>
@@ -311,12 +332,12 @@ const toTime = minutes =>
 // hour after the last one closes. It's left empty when that would run past midnight.
 export function nextRange(ranges) {
   const last = ranges[ranges.length - 1];
-  if (!last) return { opensAt: '09:00', closesAt: '17:00', description: '' };
+  if (!last) return { opensAt: '09:00', closesAt: '17:00' };
   const opens = last.closesAt && last.closesAt > last.opensAt && toMinutes(last.closesAt) + 60;
   if (!opens || opens + 120 >= MINUTES_PER_DAY) {
-    return { opensAt: '', closesAt: '', description: '' };
+    return { opensAt: '', closesAt: '' };
   }
-  return { opensAt: toTime(opens), closesAt: toTime(opens + 120), description: '' };
+  return { opensAt: toTime(opens), closesAt: toTime(opens + 120) };
 }
 
 export const addRange = (atoms, card) => replaceCard(atoms, card, [
@@ -352,8 +373,8 @@ export const cardOnDay = (card, day) =>
   groupAtoms(card.atoms.filter(atom => atom.day === day))[0];
 
 // Sets the time ranges of one day's row in the week table; none closes the day. The day keeps
-// its card's settings (how it repeats, skipped dates), or joins a card with the same ranges, so
-// days with the same hours share a card and a day whose hours change gets its own. Given
+// its card's settings (how it repeats, skipped dates) and note. A day that was closed takes the
+// settings of a card with the same ranges, but not its note, which is about other days. Given
 // `settings`, the day takes those instead.
 export function setDayRanges(atoms, day, ranges, settings) {
   const cards = groupAtoms(atoms);
@@ -361,14 +382,16 @@ export function setDayRanges(atoms, day, ranges, settings) {
   const sorted = [...ranges].sort(byOpening).map(rangeOf);
   const same = cards.find(card => isPlainWeekly(card) &&
     JSON.stringify(card.ranges) === JSON.stringify(sorted));
-  const daySettings = settings || pickSettings(current || same || newAtom());
+  const daySettings = settings || (current
+    ? pickSettings(current)
+    : { ...pickSettings(same || newAtom()), description: '' });
   const others = current
     ? atoms.filter(atom => !(current.atoms.includes(atom) && atom.day === day))
     : atoms;
   return dedupe([...others, ...sorted.map(range => newAtom({ ...daySettings, ...range, day }))]);
 }
 
-// Copies one day's hours, and how they repeat, to other days. Its skipped dates stay behind,
+// Copies one day's hours, note and how they repeat to other days. Its skipped dates stay behind,
 // because they fall on that day.
 export function copyDay(atoms, from, days) {
   const source = dayCardOn(groupAtoms(atoms), from);
@@ -403,7 +426,6 @@ export function mergeCardRanges(atoms, card) {
     const last = merged[merged.length - 1];
     if (last && span(range).open <= span(last).close) {
       if (span(range).close > span(last).close) last.closesAt = range.closesAt;
-      last.description = [last.description, range.description].filter(Boolean).join(' ');
     } else {
       merged.push({ ...range });
     }
@@ -471,7 +493,8 @@ function specialRows(entry) {
 // The rows to save: one per atom, closure and special-hours time range.
 export function applySchedule({ atoms, closures = [], specialHours = [] }) {
   return [
-    ...groupAtoms(atoms).flatMap(card => card.atoms.map(atomRow)),
+    ...groupAtoms(atoms).flatMap(card => card.atoms
+      .map(atom => atomRow({ ...atom, description: card.description }))),
     ...closures.map(closure => withoutEmpty(closureRow(closure))),
     ...specialHours.flatMap(specialRows),
   ];
@@ -515,21 +538,49 @@ const every = (interval, unit) => {
 const describeMonthDays = monthDays => joinWithAnd(monthDays.split(',').map(Number)
   .map(n => (n === -1 ? 'last day' : `${ordinal(n)}`)));
 
-// "Mon, Wed and Fri", "Weekdays", "Every day"; lower case inside a sentence.
+// Picked items in order, with 3 or more in a row as one run through: "Mon–Thu and Sat".
+// With `wrap`, a run can go past the end of the list and back to the start: "Sep–Jun".
+function describeRuns(picked, order, wrap = false) {
+  const at = order.map((item, i) => (picked.includes(item) ? i : -1)).filter(i => i >= 0);
+  const next = i => (i + 1) % order.length;
+  const runsOf = indexes => indexes.reduce((runs, i) => {
+    const run = runs[runs.length - 1];
+    if (run && next(run[run.length - 1]) === i) run.push(i);
+    else runs.push([i]);
+    return runs;
+  }, []);
+  let runs = runsOf(at);
+  // Start just after a gap, so a run past the end stays whole, when that makes it long enough.
+  const gap = at.findIndex(i => !at.includes(next(i)));
+  if (wrap && gap >= 0) {
+    const wrapped = runsOf([...at.slice(gap + 1), ...at.slice(0, gap + 1)]);
+    if (wrapped.some(run => run.length >= 3 && run[0] > run[run.length - 1])) runs = wrapped;
+  }
+  const short = i => order[i].slice(0, 3);
+  return joinWithAnd(runs.flatMap(run => (run.length >= 3
+    ? [`${short(run[0])}–${short(run[run.length - 1])}`]
+    : run.map(short))));
+}
+
+// "Mon, Wed, and Fri", "Mon–Thu", "Weekdays", "Every day"; lower case inside a sentence.
 function describeDays(days, inSentence = false) {
   const sorted = sortDays(days);
-  let text = joinWithAnd(sorted.map(day => day.slice(0, 3)));
+  let text = describeRuns(sorted, DAYS);
   if (sorted.length === 7) text = 'Every day';
   if (sorted.join() === DAYS.slice(0, 5).join()) text = 'Weekdays';
   if (sorted.join() === DAYS.slice(5).join()) text = 'Weekends';
-  return inSentence && !/^[A-Z][a-z]{2}( |,|$)/.test(text) ? text.toLowerCase() : text;
+  return inSentence && !/^[A-Z][a-z]{2}( |,|–|$)/.test(text) ? text.toLowerCase() : text;
 }
 
-const describeMonths = months => joinWithAnd(sortMonths(months)
-  .map(month => MONTHS[Number(month) - 1].slice(0, 3)));
+// "Jun–Aug", "Sep–Jun", "Jan and Jul".
+const describeMonths = months => describeRuns(
+  sortMonths(months).map(month => MONTHS[Number(month) - 1]),
+  MONTHS,
+  true,
+);
 
 // The repeat rule in words: "Every other week on Sun", "1st and 3rd Sat of every month",
-// "1st week of every month", "The 15th of every other month", "Sat, Jun to Aug only".
+// "1st week of every month", "The 15th of every other month", "Sat, in Jun–Aug".
 export function describeRepeat(card) {
   const interval = Number(card.interval) || 1;
   let text;
@@ -554,9 +605,9 @@ export function describeRepeat(card) {
 }
 
 export const describeDates = ({ validFrom, validTo }) => {
-  if (validFrom && validTo) return `${formatDate(validFrom)} to ${formatDate(validTo)}`;
+  if (validFrom && validTo) return `${formatDate(validFrom)} through ${formatDate(validTo)}`;
   if (validFrom) return `From ${formatDate(validFrom)}`;
-  if (validTo) return `Until ${formatDate(validTo)}`;
+  if (validTo) return `Through ${formatDate(validTo)}`;
   return '';
 };
 
@@ -605,9 +656,9 @@ export function describeClosure(closure) {
   ].filter(Boolean).join('. ');
 }
 
-// "Dec 25, 2026", "Dec 24 – Dec 26, 2026".
+// "Dec 25, 2026", "Dec 24 through Dec 26, 2026".
 export const describeSpecialDates = entry => (entry.validTo && entry.validTo !== entry.validFrom
-  ? `${formatDate(entry.validFrom, false)} – ${formatDate(entry.validTo)}`
+  ? `${formatDate(entry.validFrom, false)} through ${formatDate(entry.validTo)}`
   : formatDate(entry.validFrom));
 
 // "Closed", "Closed on Saturdays", "10AM to 2PM, 4PM to 6PM".
@@ -617,7 +668,7 @@ export const describeSpecialTimes = entry => (entry.closed
     .map(({ opensAt, closesAt }) => `${formatTime(opensAt)} to ${formatTime(closesAt)}`)
     .join(', '));
 
-// "Dec 25, 2026 (Christmas Day): Closed", "Dec 24 – Dec 26, 2026: 10AM to 2PM, 4PM to 6PM",
+// "Dec 25, 2026 (Christmas Day): Closed", "Dec 24 through Dec 26, 2026: 10AM to 2PM, 4PM to 6PM",
 // "Dec 1 – Dec 31, 2026: Closed on Saturdays".
 export function describeSpecialHours(entry) {
   const label = entry.description ? ` (${entry.description})` : '';

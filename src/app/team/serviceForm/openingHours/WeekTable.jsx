@@ -12,7 +12,7 @@ import {
 } from './controls';
 
 const WEEKDAYS = DAYS.slice(0, 5);
-const DEFAULT_RANGES = [{ opensAt: '09:00', closesAt: '17:00', description: '' }];
+const DEFAULT_RANGES = [{ opensAt: '09:00', closesAt: '17:00' }];
 
 const formatSkip = date => moment(date).format('MMM D');
 
@@ -105,7 +105,6 @@ CopyPopover.propTypes = {
 // More hours on a day than its row shows, such as "1st and 3rd Sat of every month" on a day that
 // also has weekly hours, or a card with no weekday.
 function PatternLine({ card, onOpen }) {
-  const notes = card.ranges.map(range => range.description).filter(Boolean);
   const dates = describeDates(card);
   const error = getCardError(card);
   return (
@@ -114,7 +113,7 @@ function PatternLine({ card, onOpen }) {
         <strong>↻ {describeRepeat(card)}</strong>
         {' · '}{card.ranges.map(formatRange).join(', ')}
         {dates && ` · ${dates}`}
-        {notes.map(note => <span key={note} className="oh-muted"> · “{note}”</span>)}
+        {card.description && <span className="oh-muted"> · “{card.description}”</span>}
         {error && <span className="oh-field-error"> ! {error.message}</span>}
       </span>
       <button type="button" className="oh-link" onClick={e => onOpen(card, e.currentTarget)}>
@@ -230,12 +229,14 @@ function WeekTable({ cards, onAtoms, onOpenCard }) {
                         + Range
                       </button>
                     )}
-                    {range.description && <span className="oh-muted">“{range.description}”</span>}
                     {i === 0 && !!skips.length && (
                       <span className="oh-muted">⊘ Skipped {skips.map(formatSkip).join(', ')}</span>
                     )}
                   </div>
                 ))}
+                {open && card.description && (
+                  <span className="oh-muted">“{card.description}”</span>
+                )}
                 {open && !isPlainWeekly(card) && (
                   <span className="oh-muted">
                     ↻ {[describeRepeat(card), describeDates(card)].filter(Boolean).join(' · ')}

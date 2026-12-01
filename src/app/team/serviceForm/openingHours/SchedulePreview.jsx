@@ -84,6 +84,8 @@ function SchedulePreview({
   const today = todayProp || nyToday();
   const [month, setMonth] = useState(today.slice(0, 7));
   const [selected, setSelected] = useState(null);
+  // What the last button in the day panel just changed, since the change is otherwise easy to miss.
+  const [notice, setNotice] = useState('');
 
   const first = `${month}-01`;
   const gridStart = addDays(first, -(isoWeekday(first) % 7));
@@ -93,7 +95,12 @@ function SchedulePreview({
   const rows = rowsOf(schedule);
   const shiftMonth = n => setMonth(moment(`${month}-01`).add(n, 'months').format('YYYY-MM'));
   const details = selected && describeDate(schedule, selected);
-  const select = date => setSelected(date === selected ? null : date);
+  const select = (date) => {
+    setSelected(date === selected ? null : date);
+    setNotice('');
+  };
+  const selectedDay = selected && moment(selected).format('ddd, MMM D');
+  const done = text => setNotice(`✓ ${text} Save the hours to keep it.`);
 
   return (
     <div className="oh-calendar">
@@ -201,7 +208,12 @@ function SchedulePreview({
                 <button
                   type="button"
                   className="oh-btn oh-small"
-                  onClick={() => onSkipClosure(index, selected, skipped)}
+                  onClick={() => {
+                    onSkipClosure(index, selected, skipped);
+                    done(skipped
+                      ? `Closed again on ${selectedDay}.`
+                      : `Skipped this closure on ${selectedDay}.`);
+                  }}
                 >
                   {skipped ? 'Close as usual' : 'Open as usual this time'}
                 </button>
@@ -224,11 +236,16 @@ function SchedulePreview({
                   </span>
                   {(skipped || replaced) && <span>{reason}</span>}
                 </span>
-                {!viewMode && !replaced && (
+                {!viewMode && !replaced && onEditCard && (
                   <button
                     type="button"
                     className="oh-btn oh-small"
-                    onClick={() => onEditCard(card, skipped ? 'unskip' : 'skip', selected)}
+                    onClick={() => {
+                      onEditCard(card, skipped ? 'unskip' : 'skip', selected);
+                      done(skipped
+                        ? `Hours are back on ${selectedDay}.`
+                        : `Skipped these hours on ${selectedDay}.`);
+                    }}
                   >
                     {skipped ? 'Unskip' : 'Skip this day'}
                   </button>
@@ -236,6 +253,7 @@ function SchedulePreview({
               </div>
             );
           })}
+          <span className="oh-day-notice" role="status">{notice}</span>
           {!details.special.length && !details.closures.length && !details.series.length && (
             <div className="oh-muted">Closed</div>
           )}
@@ -272,7 +290,7 @@ SchedulePreview.propTypes = {
 };
 
 SchedulePreview.defaultProps = {
-  onEditCard: () => {},
+  onEditCard: null,
   onSkipClosure: () => {},
   onAddSpecialHours: () => {},
   viewMode: false,
