@@ -173,23 +173,6 @@ function PatternDrawer({
               </button>
             </div>
 
-            <div className="oh-field">
-              <label htmlFor={`${titleId}-note`} className="oh-label">
-                Note shown to clients <span className="oh-optional">(optional)</span>
-              </label>
-              <input
-                id={`${titleId}-note`}
-                className="oh-input"
-                placeholder="e.g. Please arrive by 1 PM"
-                aria-describedby={`${titleId}-note-help`}
-                value={card.description}
-                onChange={e => onEdit(updateCard, { description: e.target.value })}
-              />
-              <span id={`${titleId}-note-help`} className="oh-help">
-                One note for the whole day, not for each time range.
-              </span>
-            </div>
-
             {!errors.length && (
               <div className="oh-next-dates">
                 <span className="oh-label">Next dates with these hours</span>
@@ -432,7 +415,6 @@ PatternDrawer.propTypes = {
       opensAt: PropTypes.string,
       closesAt: PropTypes.string,
     })),
-    description: PropTypes.string,
     freq: PropTypes.oneOf(['WEEKLY', 'MONTHLY']),
     interval: PropTypes.number,
     weeks: PropTypes.arrayOf(PropTypes.string),

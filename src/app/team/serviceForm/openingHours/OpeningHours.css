@@ -42,6 +42,9 @@
   line-height: 1.45;
 }
 .oh-summary .oh-th { flex: none; }
+.oh-summary-body { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
+.oh-summary-note { font-weight: 400; margin-top: 4px; }
+.oh-summary-hidden { font-size: 13px; font-weight: 400; color: var(--oh-muted); margin-top: 4px; }
 
 .oh-layout {
   display: grid;
@@ -206,6 +209,7 @@
 
 .oh-inline { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
 .oh-field { display: flex; flex-direction: column; gap: 8px; }
+.oh-schedule-note { width: 100%; }
 .oh-field-error { font-size: 13px; line-height: 1.4; color: var(--oh-error-ink); }
 
 /* The week table */

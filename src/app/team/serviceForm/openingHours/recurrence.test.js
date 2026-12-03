@@ -533,64 +533,54 @@ describe('copyDay', () => {
   });
 });
 
-describe('a day\'s note', () => {
+describe('the schedule\'s note', () => {
   const row = (weekday, opensAt, closesAt, description, extra = {}) => ({
     weekday, opensAt, closesAt, description, freq: 'WEEKLY', ...extra,
   });
-  const notes = list => groupAtoms(list).map(({ days, description }) => [days, description]);
-  const breaks = [['09:00', '12:00'], ['13:00', '17:00']];
 
-  it('joins the notes its time ranges used to have, and saves it on each of them', () => {
-    const schedule = read([
-      row('Monday', '13:00', '17:00', 'lunch'),
-      row('Monday', '09:00', '12:00', 'breakfast'),
-      row('Monday', '18:00', '20:00', 'breakfast'),
+  it('is saved on every row of repeating hours, but not on closures or special hours', () => {
+    const schedule = {
+      ...EMPTY_SCHEDULE,
+      atoms: atoms(['Monday', 'Tuesday'], [['09:00', '12:00'], ['13:00', '17:00']]),
+      closures: [newClosure({ description: 'Christmas Day' })],
+      specialHours: [christmas],
+      note: ' Bring ID ',
+    };
+    expect(applySchedule(schedule).map(({ description }) => description))
+      .toEqual([...Array(4).fill('Bring ID'), 'Christmas Day', 'Christmas Day']);
+    expect(applySchedule({ ...schedule, note: '' })[0]).not.toHaveProperty('description');
+  });
+
+  it('is read from the rows, once', () => {
+    expect(read([
+      row('Monday', '09:00', '12:00', 'Bring ID'),
+      row('Monday', '13:00', '17:00', 'Bring ID'),
       row('Tuesday', '09:00', '12:00', 'Bring ID'),
-      row('Tuesday', '13:00', '17:00', null),
-    ]);
-    expect(notes(schedule.atoms)).toEqual([
-      [['Monday'], 'breakfast; lunch'],
-      [['Tuesday'], 'Bring ID'],
-    ]);
-    expect(applySchedule(schedule).map(({ description }) => description)).toEqual([
-      ...Array(3).fill('breakfast; lunch'), 'Bring ID', 'Bring ID',
-    ]);
+    ]).note).toBe('Bring ID');
+    expect(read([row('Monday', '09:00', '12:00', null)]).note).toBe('');
   });
 
-  it('stays with hours that repeat differently', () => {
+  it('joins different notes saved before, by day and opening time, naming their days', () => {
+    expect(read([
+      row('Friday', '09:00', '12:00', 'Please arrive by 1 PM'),
+      row('Tuesday', '13:00', '17:00', 'lunch'),
+      row('Monday', '09:00', '12:00', 'Bring ID'),
+      row('Tuesday', '09:00', '12:00', 'breakfast'),
+      row('Wednesday', '09:00', '12:00', 'breakfast'),
+      row('Wednesday', '13:00', '17:00', 'lunch'),
+    ]).note).toBe('Mon: Bring ID; Tue and Wed: breakfast; lunch; Fri: Please arrive by 1 PM');
+    expect(read([
+      row('Monday', '09:00', '12:00', 'Bring ID'),
+      row('Tuesday', '09:00', '12:00', 'Bring ID'),
+      row('Tuesday', '13:00', '17:00', 'Line up early'),
+    ]).note).toBe('Bring ID; Tue: Line up early');
+  });
+
+  it('doesn\'t split the hours into cards', () => {
     const { atoms: list } = read([
-      row('Friday', '09:00', '12:00', 'Intake', { freq: 'MONTHLY', byday: '2FR' }),
-      row('Friday', '09:00', '12:00', 'Meals', { freq: 'MONTHLY', byday: '4FR' }),
+      row('Monday', '09:00', '17:00', 'Bring ID'),
+      row('Tuesday', '09:00', '17:00', 'Line up early'),
     ]);
-    expect(notes(list).map(([, note]) => note).sort()).toEqual(['Intake', 'Meals']);
-  });
-
-  it('gives a day its own card once its note differs', () => {
-    const week = atoms(['Monday', 'Tuesday'], breaks);
-    const [monday] = groupAtoms(week.filter(({ day }) => day === 'Monday'));
-    const changed = updateCard(week, monday, { description: 'Bring ID' });
-    expect(notes(changed)).toEqual([[['Monday'], 'Bring ID'], [['Tuesday'], '']]);
-    expect(notes(updateCard(changed, groupAtoms(changed)[0], { description: '' })))
-      .toEqual([[['Monday', 'Tuesday'], '']]);
-  });
-
-  it('stays when its time ranges change', () => {
-    const monday = atoms(['Monday'], [['09:00', '12:00'], ['12:00', '17:00']], {
-      description: 'Bring ID',
-    });
-    const [card] = groupAtoms(monday);
-    [
-      addRange(monday, card),
-      mergeCardRanges(monday, card),
-      setDayRanges(monday, 'Monday', card.ranges.slice(1)),
-    ].forEach(changed => expect(notes(changed)).toEqual([[['Monday'], 'Bring ID']]));
-  });
-
-  it('is copied with the day, but not given to a day that opens with the same hours', () => {
-    const monday = atoms(['Monday'], breaks, { description: 'Bring ID' });
-    expect(notes(copyDay(monday, 'Monday', ['Tuesday'])))
-      .toEqual([[['Monday', 'Tuesday'], 'Bring ID']]);
-    expect(notes(setDayRanges(monday, 'Tuesday', groupAtoms(monday)[0].ranges)))
-      .toEqual([[['Monday'], 'Bring ID'], [['Tuesday'], '']]);
+    expect(summary(list)).toEqual(['Mon and Tue: 9AM to 5PM']);
   });
 });

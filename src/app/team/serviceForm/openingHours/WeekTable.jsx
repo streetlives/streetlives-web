@@ -113,7 +113,6 @@ function PatternLine({ card, onOpen }) {
         <strong>↻ {describeRepeat(card)}</strong>
         {' · '}{card.ranges.map(formatRange).join(', ')}
         {dates && ` · ${dates}`}
-        {card.description && <span className="oh-muted"> · “{card.description}”</span>}
         {error && <span className="oh-field-error"> ! {error.message}</span>}
       </span>
       <button type="button" className="oh-link" onClick={e => onOpen(card, e.currentTarget)}>
@@ -234,9 +233,6 @@ function WeekTable({ cards, onAtoms, onOpenCard }) {
                     )}
                   </div>
                 ))}
-                {open && card.description && (
-                  <span className="oh-muted">“{card.description}”</span>
-                )}
                 {open && !isPlainWeekly(card) && (
                   <span className="oh-muted">
                     ↻ {[describeRepeat(card), describeDates(card)].filter(Boolean).join(' · ')}

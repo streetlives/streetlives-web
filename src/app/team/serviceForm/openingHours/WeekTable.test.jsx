@@ -36,18 +36,6 @@ describe('WeekTable', () => {
     expect(saturday.find('.oh-pattern').text()).toContain('1st Sat of every month');
   });
 
-  it('shows a day\'s note once, below its time ranges', () => {
-    const monday = dayRow(render([
-      newAtom({ day: 'Monday', description: 'Bring ID' }),
-      newAtom({
-        day: 'Monday', opensAt: '18:00', closesAt: '20:00', description: 'Bring ID',
-      }),
-    ]), 'Monday');
-
-    expect(monday.text().split('“Bring ID”')).toHaveLength(2);
-    expect(monday.find('.oh-range').map(range => range.text()).join()).not.toContain('Bring ID');
-  });
-
   it('opens repeat settings for just the day of the row', () => {
     const onOpenCard = jest.fn();
     const wrapper = mount(<WeekTable

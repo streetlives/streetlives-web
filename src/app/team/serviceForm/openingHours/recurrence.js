@@ -7,12 +7,13 @@
 //   optional end date; skipping some dates. One atom is one saved row. groupAtoms shows them as
 //   cards: days that repeat the same way with the same time ranges share a card, so Mon–Fri
 //   9AM–1PM and 2PM–5PM is one card, a day whose ranges differ gets its own, and it joins again
-//   once they match. Each day's hours on a card have one note, saved on every one of its rows.
+//   once they match.
 // - closures that repeat: "every December 25", "every 4th Thursday of November", "all of
 //   August", "the last Friday of every month". Saved as closed rows with freq.
 // - special hours: dated one-offs ("Christmas Day 2026: 10AM to 2PM") that replace everything
 //   else on their dates.
-// Dates that have passed drop out when a schedule is read, so they don't pile up.
+// Repeating hours have one note for the whole schedule, saved on each of their rows. Dates that
+// have passed drop out when a schedule is read, so they don't pile up.
 import moment from 'moment';
 import { DAYS } from '../../../../Constants';
 import {
@@ -48,26 +49,19 @@ const codeOf = day => BYDAY_CODES[DAYS.indexOf(day)];
 // What makes atoms repeat the same way; atoms that share all of it can share a card.
 const SETTINGS = ['freq', 'interval', 'weeks', 'monthDays', 'months', 'validFrom', 'validTo',
   'exdates'];
-// What a card keeps when its days or ranges change: its settings and its note.
-const pickSettings = item => [...SETTINGS, 'description']
-  .reduce((picked, key) => ({ ...picked, [key]: item[key] }), {});
+const pickSettings = item =>
+  SETTINGS.reduce((picked, key) => ({ ...picked, [key]: item[key] }), {});
 const settingsKey = item => JSON.stringify(SETTINGS.map(key => item[key]));
 const rangeOf = ({ opensAt, closesAt }) => ({ opensAt, closesAt });
 const sameRange = (a, b) => JSON.stringify(rangeOf(a)) === JSON.stringify(rangeOf(b));
-export const atomKey = atom =>
-  JSON.stringify([settingsKey(atom), atom.day, rangeOf(atom), atom.description]);
+export const atomKey = atom => `${settingsKey(atom)}|${atom.day}|${JSON.stringify(rangeOf(atom))}`;
 // A range still being filled in (no opening time) goes last.
 const byOpening = (a, b) => (a.opensAt || '99:99').localeCompare(b.opensAt || '99:99');
-// The one note for a day's atoms. Each time range used to have its own, so this joins any that
-// differ, in order of opening time: "Seniors; Everyone".
-const dayNote = atoms => [...new Set([...atoms].sort(byOpening)
-  .map(atom => atom.description).filter(Boolean))].join('; ');
 
 export const newAtom = (changes = {}) => ({
   day: null,
   opensAt: '09:00',
   closesAt: '17:00',
-  description: '',
   freq: 'WEEKLY',
   interval: 1,
   // MONTHLY only: weeks of the month (['1', '3']), or days of the month ('15').
@@ -106,7 +100,9 @@ export const newSpecialHours = (changes = {}) => ({
   ...changes,
 });
 
-export const EMPTY_SCHEDULE = { atoms: [], closures: [], specialHours: [] };
+export const EMPTY_SCHEDULE = {
+  atoms: [], closures: [], specialHours: [], note: '',
+};
 
 // An editor row (camelCase, weekday as a day name) as the API row scheduleRules.js reads.
 export const toApiRow = row => ({
@@ -159,20 +155,11 @@ function joinSplitOvernight(atoms) {
   });
 }
 
-// Gives a day's atoms that repeat the same way the same note.
-function shareDayNotes(atoms) {
-  const groups = new Map();
-  const keyOf = atom => `${settingsKey(atom)}|${atom.day}`;
-  atoms.forEach(atom => groups.set(keyOf(atom), [...(groups.get(keyOf(atom)) || []), atom]));
-  return atoms.map(atom => ({ ...atom, description: dayNote(groups.get(keyOf(atom))) }));
-}
-
 // The atoms for a repeating-hours row: one per weekday it names.
 function readAtoms(row, today) {
   const settings = {
     opensAt: row.opensAt,
     closesAt: row.closesAt,
-    description: row.description || '',
     freq: row.freq === 'MONTHLY' ? 'MONTHLY' : 'WEEKLY',
     interval: row.interval || 1,
     weeks: readWeeks(row.byday),
@@ -242,19 +229,19 @@ const lastDate = row => row.validTo || (isSpecialHours(row) ? row.validFrom : ''
 // (YYYY-MM-DD): repeating hours and closures that stopped, special hours, and skipped dates.
 export function readSchedule(rows, today = nyToday()) {
   const current = rows.filter(row => !lastDate(row) || lastDate(row) >= today);
+  const series = current.filter(row => isSeries(toApiRow(row)));
   return {
-    atoms: dedupe(shareDayNotes(joinSplitOvernight(current
-      .filter(row => isSeries(toApiRow(row)))
-      .flatMap(row => readAtoms(row, today))))),
+    // eslint-disable-next-line no-use-before-define
+    note: readNote(series),
+    atoms: dedupe(joinSplitOvernight(series.flatMap(row => readAtoms(row, today)))),
     closures: current.filter(row => isRecurringClosure(toApiRow(row)))
       .map(row => readClosure(row, today)),
     specialHours: readSpecialHours(current.filter(isSpecialHours)),
   };
 }
 
-// Groups atoms into cards: atoms that repeat the same way, on days with the same time ranges
-// and note. A card is { ...settings, description, days, ranges, atoms }, sorted by its first
-// day and opening time.
+// Groups atoms into cards: atoms that repeat the same way, on days with the same time ranges.
+// A card is { ...settings, days, ranges, atoms }, sorted by its first day and opening time.
 export function groupAtoms(atoms) {
   const bySettings = new Map();
   atoms.forEach((atom) => {
@@ -269,21 +256,15 @@ export function groupAtoms(atoms) {
     const byRanges = new Map();
     byDay.forEach((dayAtoms, day) => {
       const ranges = [...dayAtoms].sort(byOpening).map(rangeOf);
-      const description = dayNote(dayAtoms);
-      const key = JSON.stringify([ranges, description]);
-      const card = byRanges.get(key) || {
-        days: [], atoms: [], ranges, description,
-      };
+      const key = JSON.stringify(ranges);
+      const card = byRanges.get(key) || { days: [], atoms: [], ranges };
       card.days.push(day);
       card.atoms.push(...dayAtoms);
       byRanges.set(key, card);
     });
-    byRanges.forEach(({
-      days, atoms: cardAtoms, ranges, description,
-    }) => {
+    byRanges.forEach(({ days, atoms: cardAtoms, ranges }) => {
       cards.push({
         ...pickSettings(cardAtoms[0]),
-        description,
         days: sortDays(days.filter(Boolean)),
         ranges,
         atoms: cardAtoms,
@@ -301,8 +282,8 @@ export function groupAtoms(atoms) {
     (a.validFrom || '').localeCompare(b.validFrom || ''));
 }
 
-// A key for a card that stays the same while its settings, ranges and note do.
-export const cardKey = card => JSON.stringify([settingsKey(card), card.ranges, card.description]);
+// A key for a card that stays the same while its settings and ranges do.
+export const cardKey = card => `${settingsKey(card)}|${JSON.stringify(card.ranges)}`;
 
 // Edits to the atoms behind `card`; each returns the new list of atoms.
 const replaceCard = (atoms, card, replacement) =>
@@ -373,8 +354,8 @@ export const cardOnDay = (card, day) =>
   groupAtoms(card.atoms.filter(atom => atom.day === day))[0];
 
 // Sets the time ranges of one day's row in the week table; none closes the day. The day keeps
-// its card's settings (how it repeats, skipped dates) and note. A day that was closed takes the
-// settings of a card with the same ranges, but not its note, which is about other days. Given
+// its card's settings (how it repeats, skipped dates), or joins a card with the same ranges, so
+// days with the same hours share a card and a day whose hours change gets its own. Given
 // `settings`, the day takes those instead.
 export function setDayRanges(atoms, day, ranges, settings) {
   const cards = groupAtoms(atoms);
@@ -382,16 +363,14 @@ export function setDayRanges(atoms, day, ranges, settings) {
   const sorted = [...ranges].sort(byOpening).map(rangeOf);
   const same = cards.find(card => isPlainWeekly(card) &&
     JSON.stringify(card.ranges) === JSON.stringify(sorted));
-  const daySettings = settings || (current
-    ? pickSettings(current)
-    : { ...pickSettings(same || newAtom()), description: '' });
+  const daySettings = settings || pickSettings(current || same || newAtom());
   const others = current
     ? atoms.filter(atom => !(current.atoms.includes(atom) && atom.day === day))
     : atoms;
   return dedupe([...others, ...sorted.map(range => newAtom({ ...daySettings, ...range, day }))]);
 }
 
-// Copies one day's hours, note and how they repeat to other days. Its skipped dates stay behind,
+// Copies one day's hours, and how they repeat, to other days. Its skipped dates stay behind,
 // because they fall on that day.
 export function copyDay(atoms, from, days) {
   const source = dayCardOn(groupAtoms(atoms), from);
@@ -455,7 +434,7 @@ const withoutEmpty = row => Object.keys(row).reduce((kept, key) => (
   row[key] == null ? kept : { ...kept, [key]: row[key] }
 ), {});
 
-function atomRow(atom) {
+function atomRow(atom, note = '') {
   const byday = atom.freq === 'MONTHLY'
     ? sortWeeks(atom.weeks).map(week => `${week}${codeOf(atom.day)}`).join(',')
     : codeOf(atom.day);
@@ -463,7 +442,7 @@ function atomRow(atom) {
     closed: false,
     opensAt: atom.opensAt,
     closesAt: atom.closesAt,
-    description: atom.description || null,
+    description: note.trim() || null,
     freq: atom.freq,
     interval: atom.interval > 1 ? Number(atom.interval) : null,
     validFrom: atom.validFrom || null,
@@ -490,11 +469,13 @@ function specialRows(entry) {
   }));
 }
 
-// The rows to save: one per atom, closure and special-hours time range.
-export function applySchedule({ atoms, closures = [], specialHours = [] }) {
+// The rows to save: one per atom, closure and special-hours time range. The schedule's note goes
+// on each atom's row.
+export function applySchedule({
+  atoms, closures = [], specialHours = [], note = '',
+}) {
   return [
-    ...groupAtoms(atoms).flatMap(card => card.atoms
-      .map(atom => atomRow({ ...atom, description: card.description }))),
+    ...groupAtoms(atoms).flatMap(card => card.atoms.map(atom => atomRow(atom, note))),
     ...closures.map(closure => withoutEmpty(closureRow(closure))),
     ...specialHours.flatMap(specialRows),
   ];
@@ -570,6 +551,34 @@ function describeDays(days, inSentence = false) {
   if (sorted.join() === DAYS.slice(0, 5).join()) text = 'Weekdays';
   if (sorted.join() === DAYS.slice(5).join()) text = 'Weekends';
   return inSentence && !/^[A-Z][a-z]{2}( |,|–|$)/.test(text) ? text.toLowerCase() : text;
+}
+
+// The schedule's note, from its repeating-hours rows. Rows saved before there was one note can
+// have different notes, so those are joined in order of day and opening time, with the days
+// they're for unless that's every open day: "Bring ID; Fri: Please arrive by 1 PM".
+function readNote(rows) {
+  const dayOf = row => (row.weekday ? row.weekday : readBydayDays(row.byday)[0] || '');
+  const sorted = [...rows].sort((a, b) => DAYS.indexOf(dayOf(a)) - DAYS.indexOf(dayOf(b)) ||
+    byOpening(a, b));
+  const openDays = new Set(sorted.flatMap(row => readAtoms(row, '').map(atom => atom.day)));
+  const daysByNote = new Map();
+  sorted.forEach((row) => {
+    const note = (row.description || '').trim();
+    if (!note) return;
+    const days = daysByNote.get(note) || new Set();
+    readAtoms(row, '').forEach(atom => days.add(atom.day));
+    daysByNote.set(note, days);
+  });
+  // Notes for the same days share their label: "Mon: breakfast; lunch".
+  const notesByLabel = new Map();
+  daysByNote.forEach((days, note) => {
+    const named = [...days].filter(Boolean);
+    const label = days.size === openDays.size || !named.length
+      ? ''
+      : `${describeDays(named)}: `;
+    notesByLabel.set(label, [...(notesByLabel.get(label) || []), note]);
+  });
+  return [...notesByLabel].map(([label, notes]) => `${label}${notes.join('; ')}`).join('; ');
 }
 
 // "Jun–Aug", "Sep–Jun", "Jan and Jul".
