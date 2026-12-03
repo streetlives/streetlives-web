@@ -37,10 +37,12 @@ export default function summarize(schedule) {
     specialHours: schedule.specialHours.filter(isSpecialHoursValid),
     note: schedule.note,
   });
-  const { text, note } = describeOnYourPeer(rows.map(toYourPeerRow));
+  const { text } = describeOnYourPeer(rows.map(toYourPeerRow));
   return {
     lines: text ? text.split('\n') : [],
-    note,
+    // Saved on every row of repeating hours, so YourPeer shows it below them, even hours on days
+    // of the month that are left out of the lines.
+    note: (cards.length && schedule.note.trim()) || null,
     notShown: [
       ...cards.filter(hasHiddenDetails).map(describeCard),
       ...closures.map(describeClosure),

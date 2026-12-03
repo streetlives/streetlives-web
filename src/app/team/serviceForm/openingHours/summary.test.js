@@ -55,6 +55,20 @@ describe('summarize', () => {
     ]);
   });
 
+  it('keeps the note with hours only on days of the month', () => {
+    expect(summarize({
+      ...EMPTY_SCHEDULE,
+      atoms: [newAtom({ freq: 'MONTHLY', monthDays: '15' })],
+      note: 'Bring ID',
+    })).toEqual({
+      lines: [], note: 'Bring ID', notShown: ['The 15th of every month: 9AM to 5PM'],
+    });
+  });
+
+  it('has no note without hours to save it on', () => {
+    expect(summarize({ ...EMPTY_SCHEDULE, note: 'Bring ID' }).note).toBe(null);
+  });
+
   it('leaves out hours that can\'t be saved yet', () => {
     expect(summarize({
       ...EMPTY_SCHEDULE, atoms: [newAtom({ day: 'Monday', opensAt: '' })],
