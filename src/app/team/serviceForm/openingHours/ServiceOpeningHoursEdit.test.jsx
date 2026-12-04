@@ -64,13 +64,13 @@ describe('ServiceOpeningHoursEdit', () => {
   it('keeps hours that change on a date, and saves a skipped date and a repeating closure', () => {
     const updateValue = jest.fn();
     const wrapper = render([
-      { ...saturday, validTo: '2026-11-30' },
+      { ...saturday, validTo: '2036-11-30' },
       {
-        ...saturday, opensAt: '10:00', closesAt: '14:00', validFrom: '2026-12-01',
+        ...saturday, opensAt: '10:00', closesAt: '14:00', validFrom: '2036-12-01',
       },
     ], false, updateValue);
 
-    wrapper.instance().onSkipCardDate(cardsOf(wrapper)[0], 'skip', '2026-11-14');
+    wrapper.instance().onSkipCardDate(cardsOf(wrapper)[0], 'skip', '2036-11-14');
     wrapper.instance().onScheduleChange('closures', [newClosure({ description: 'Christmas' })]);
     wrapper.instance().updateValue();
 
@@ -82,8 +82,8 @@ describe('ServiceOpeningHoursEdit', () => {
         freq: 'WEEKLY',
         weekday: 'Saturday',
         byday: 'SA',
-        validTo: '2026-11-30',
-        exdates: ['2026-11-14'],
+        validTo: '2036-11-30',
+        exdates: ['2036-11-14'],
       },
       {
         closed: false,
@@ -92,7 +92,7 @@ describe('ServiceOpeningHoursEdit', () => {
         freq: 'WEEKLY',
         weekday: 'Saturday',
         byday: 'SA',
-        validFrom: '2026-12-01',
+        validFrom: '2036-12-01',
       },
       {
         closed: true, freq: 'YEARLY', bymonth: '12', bymonthday: '25', description: 'Christmas',
@@ -240,22 +240,6 @@ describe('ServiceOpeningHoursEdit', () => {
       expect(wrapper.instance().drawerCard().months).toEqual([]);
     });
 
-    it('has one note, for all of that day\'s time ranges', () => {
-      const updateValue = jest.fn();
-      const evening = { ...saturday, opensAt: '18:00', closesAt: '20:00' };
-      const wrapper = render([saturday, evening], false, updateValue);
-      wrapper.instance().openDrawer(cardsOf(wrapper)[0], null);
-      const note = () => wrapper.find(PatternDrawer).dive()
-        .find({ placeholder: 'e.g. Please arrive by 1 PM' });
-
-      expect(note()).toHaveLength(1);
-      note().simulate('change', { target: { value: 'Bring ID' } });
-      expect(note().prop('value')).toBe('Bring ID');
-      wrapper.instance().updateValue();
-      expect(updateValue.mock.calls[0][0].map(({ description }) => description))
-        .toEqual(['Bring ID', 'Bring ID']);
-    });
-
     it('asks before removing the hours', () => {
       const wrapper = openMonday();
       // One render of the drawer, so it remembers it's asking.
@@ -270,6 +254,23 @@ describe('ServiceOpeningHoursEdit', () => {
       expect(cardsOf(wrapper).map(describeCard)).toEqual(['Tue–Fri: 9AM to 5PM']);
       expect(wrapper.state('drawer')).toBe(null);
     });
+  });
+
+  it('has one note for the whole schedule, saved on each row of hours', () => {
+    const updateValue = jest.fn();
+    const wrapper = render([
+      { ...saturday, description: 'Bring ID' },
+      {
+        ...saturday, weekday: 'Monday', byday: 'MO', description: 'Arrive by 1 PM',
+      },
+    ], false, updateValue);
+    const note = () => wrapper.find('input[aria-labelledby="oh-note"]');
+
+    expect(note().prop('value')).toBe('Mon: Arrive by 1 PM; Sat: Bring ID');
+    note().simulate('change', { target: { value: 'Bring ID' } });
+    wrapper.instance().updateValue();
+    expect(updateValue.mock.calls[0][0].map(({ description }) => description))
+      .toEqual(['Bring ID', 'Bring ID']);
   });
 
   it('asks for special hours on a date from the calendar, adding nothing yet', () => {

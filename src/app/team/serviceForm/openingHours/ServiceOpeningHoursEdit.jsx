@@ -9,12 +9,13 @@ import OpeningHoursEditForm from './OpeningHoursEditForm';
 import ExceptionsEdit, { ExceptionsView } from './ExceptionsEdit';
 import SchedulePreview from './SchedulePreview';
 import WeekTable from './WeekTable';
+import summarize from './summary';
 import PatternDrawer from './PatternDrawer';
 import { ERROR_STYLE, Segmented } from './controls';
 import {
   readSchedule, applySchedule, isSpecialHoursValid, newAtom, groupAtoms, cardKey, addCard,
   skipCardDate, unskipCardDate, describeCard, getCardError, getClosureError, describeConflicts,
-  describeSchedule, fillWeek, nyToday, atomKey,
+  fillWeek, nyToday, atomKey,
 } from './recurrence';
 import './OpeningHours.css';
 
@@ -456,6 +457,27 @@ class ServiceOpeningHours extends Component {
     );
   }
 
+  // The hours as YourPeer will show them, with anything it doesn't show yet.
+  renderSummary() {
+    const { lines, note, notShown } = summarize(this.getSchedule());
+    return (
+      <div className="oh-summary" role="status">
+        <span className="oh-th">Summary</span>
+        <div className="oh-summary-body">
+          {lines.length
+            ? lines.map(line => <div key={line}>{line}</div>)
+            : <div>No hours to show yet</div>}
+          {note && <div className="oh-summary-note">{note}</div>}
+          {!!notShown.length && (
+            <div className="oh-summary-hidden">
+              YourPeer doesn&apos;t show these details yet: {notShown.join(' · ')}
+            </div>
+          )}
+        </div>
+      </div>
+    );
+  }
+
   renderSaveBar() {
     const valid = this.isValid();
     const problems = valid ? 0 : Math.max(1, this.countProblems());
@@ -502,12 +524,7 @@ class ServiceOpeningHours extends Component {
             onChange={value => this.onSelect(value === active ? NOTHING_ACTIVE : value)}
           />
         </div>
-        {showsCalendar && (
-          <div className="oh-summary" role="status">
-            <span className="oh-th">Summary</span>
-            <span>{describeSchedule(this.getSchedule())}</span>
-          </div>
-        )}
+        {showsCalendar && this.renderSummary()}
         {active === IS_CLOSED && (
           <p className="oh-help">This service is closed. Its hours won&apos;t show to clients.</p>
         )}
@@ -539,6 +556,22 @@ class ServiceOpeningHours extends Component {
               <p className="oh-help">
                 Open all day, every day. Holidays and exceptions still apply.
               </p>
+            )}
+            {showsCalendar && (active === IS_247_ACTIVE || cards.length > 0) && (
+              <section className="oh-section" aria-labelledby="oh-note">
+                <h2 id="oh-note">Note for clients</h2>
+                <input
+                  aria-labelledby="oh-note"
+                  aria-describedby="oh-note-help"
+                  className="oh-input oh-schedule-note"
+                  placeholder="e.g. Please arrive by 1 PM"
+                  value={schedule.note}
+                  onChange={e => this.onScheduleChange('note', e.target.value)}
+                />
+                <span id="oh-note-help" className="oh-help">
+                  Optional. One note for the whole schedule, shown below the hours.
+                </span>
+              </section>
             )}
             {showsCalendar && (
               <ExceptionsEdit

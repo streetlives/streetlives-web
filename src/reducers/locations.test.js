@@ -14,7 +14,6 @@ describe('optimistic update of HSDS schedule fields', () => {
       day: 'Friday',
       opensAt: '09:00',
       closesAt: '17:00',
-      description: 'Line up early.',
       freq: 'MONTHLY',
       weeks: ['1', '2'],
     })],
@@ -33,6 +32,7 @@ describe('optimistic update of HSDS schedule fields', () => {
         description: '',
       },
     ],
+    note: 'Line up early.',
   };
   const irregularHours = applySchedule(schedule);
 
