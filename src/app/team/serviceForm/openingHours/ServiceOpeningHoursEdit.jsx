@@ -35,10 +35,6 @@ const STATUS_OPTIONS = [
   { value: IS_247_ACTIVE, label: 'Open 24/7' },
   { value: IS_NOT_247_ACTIVE, label: 'Set hours' },
 ];
-// Temporarily off: holidays & exceptions, special hours, and skipping days have issues we
-// don't want in production yet. Flip back to true once they're fixed on Stage.
-const EXCEPTIONS_EDITING_ENABLED = false;
-
 const IS_MAC = typeof navigator !== 'undefined' && /Mac/.test(navigator.platform);
 
 // 24/7 is one card open all day on every day, every week, with no dates or skips.
@@ -577,7 +573,7 @@ class ServiceOpeningHours extends Component {
                 </span>
               </section>
             )}
-            {showsCalendar && EXCEPTIONS_EDITING_ENABLED && (
+            {showsCalendar && (
               <ExceptionsEdit
                 closures={schedule.closures}
                 specialHours={schedule.specialHours}
@@ -596,11 +592,9 @@ class ServiceOpeningHours extends Component {
             <aside className="oh-side" aria-label="Calendar preview">
               <SchedulePreview
                 schedule={this.getSchedule()}
-                onEditCard={EXCEPTIONS_EDITING_ENABLED && active !== IS_247_ACTIVE
-                  ? this.onSkipCardDate
-                  : null}
-                onSkipClosure={EXCEPTIONS_EDITING_ENABLED ? this.onSkipClosure : null}
-                onAddSpecialHours={EXCEPTIONS_EDITING_ENABLED ? this.onAddSpecialHours : null}
+                onEditCard={active === IS_247_ACTIVE ? null : this.onSkipCardDate}
+                onSkipClosure={this.onSkipClosure}
+                onAddSpecialHours={this.onAddSpecialHours}
               />
             </aside>
           )}

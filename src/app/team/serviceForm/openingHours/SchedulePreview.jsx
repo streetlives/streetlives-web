@@ -204,7 +204,7 @@ function SchedulePreview({
                 <strong>✕ Closed{closure.description ? ` · ${closure.description}` : ''}</strong>
                 <span>{describeClosure(closure)}</span>
               </span>
-              {!viewMode && !details.special.length && onSkipClosure && (
+              {!viewMode && !details.special.length && (
                 <button
                   type="button"
                   className="oh-btn oh-small"
@@ -257,7 +257,7 @@ function SchedulePreview({
           {!details.special.length && !details.closures.length && !details.series.length && (
             <div className="oh-muted">Closed</div>
           )}
-          {!viewMode && !details.special.length && onAddSpecialHours && (
+          {!viewMode && !details.special.length && (
             <button
               type="button"
               className="oh-btn oh-dashed"
