@@ -57,8 +57,7 @@ describe('summarize', () => {
     expect(lines).toEqual([
       'Tue: 9 AM–5 PM',
       'Mon: 9 AM–5 PM (June to August)',
-      'Closed every December 25, 26, 27, 28, 29, 30, and 31 and every January 1 '
-        + '(Christmas and New Year)',
+      'Closed every December 25 to January 1 (Christmas and New Year)',
       'Closed December 22',
     ]);
     expect(notShown).toEqual([]);
