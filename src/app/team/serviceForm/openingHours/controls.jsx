@@ -104,14 +104,18 @@ Segmented.propTypes = {
   onChange: PropTypes.func.isRequired,
 };
 
-export function Switch({ checked, label, onChange }) {
+export function Switch({
+  checked, label, onChange, disabled, describedBy,
+}) {
   return (
     <button
       type="button"
       role="switch"
       aria-checked={checked}
       aria-label={label}
+      aria-describedby={describedBy || undefined}
       className="oh-switch"
+      disabled={disabled}
       onClick={() => onChange(!checked)}
     >
       <span><span /></span>
@@ -123,7 +127,12 @@ Switch.propTypes = {
   checked: PropTypes.bool.isRequired,
   label: PropTypes.string.isRequired,
   onChange: PropTypes.func.isRequired,
+  disabled: PropTypes.bool,
+  // The id of the text that says what the switch does, or why it can't be turned on.
+  describedBy: PropTypes.string,
 };
+
+Switch.defaultProps = { disabled: false, describedBy: null };
 
 // A time picker. A time still being filled in is empty, so it can't be saved half done.
 // A one-shot request to focus a time input as it appears: call `focusNext(key)` just before

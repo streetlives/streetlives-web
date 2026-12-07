@@ -2,8 +2,11 @@ import locationsReducer from './locations';
 import { OPTIMISTIC_UPDATE_SERVICE } from '../actions';
 import { getIrregularOpeningHours } from '../selectors/service';
 import {
-  applySchedule, readSchedule, newAtom, newClosure,
+  applySchedule, readSchedule, newAtom,
 } from '../app/team/serviceForm/openingHours/recurrence';
+import {
+  newHoliday, newDate, newRule,
+} from '../app/team/serviceForm/openingHours/holidays';
 
 // What GoGetta saves for "1st and 2nd Fridays 9-5, closed every Thanksgiving, Christmas closed,
 // New Year's Eve 10-12 and 1-3", applied as an optimistic update and read back by the editor.
@@ -17,20 +20,16 @@ describe('optimistic update of HSDS schedule fields', () => {
       freq: 'MONTHLY',
       weeks: ['1', '2'],
     })],
-    closures: [newClosure({
-      month: '11', on: 'weekday', weeks: ['4'], day: 'Thursday', description: 'Thanksgiving',
-    })],
-    specialHours: [
-      {
-        validFrom: '2026-12-25', validTo: '', closed: true, hours: [], description: 'Christmas Day',
-      },
-      {
-        validFrom: '2026-12-31',
-        validTo: '',
+    holidays: [
+      newHoliday({
+        description: 'Thanksgiving', yearly: true, dates: [], rules: [newRule()],
+      }),
+      newHoliday({ description: 'Christmas Day', dates: [newDate({ from: '2026-12-25' })] }),
+      newHoliday({
         closed: false,
         hours: [{ opensAt: '10:00', closesAt: '12:00' }, { opensAt: '13:00', closesAt: '15:00' }],
-        description: '',
-      },
+        dates: [newDate({ from: '2026-12-31' })],
+      }),
     ],
     note: 'Line up early.',
   };

@@ -3,12 +3,14 @@ import PropTypes from 'prop-types';
 import moment from 'moment';
 
 import {
-  applySchedule, toApiRow, formatTime, formatRange, groupAtoms, describeRepeat,
-  describeClosure, describeSpecialHours, nyToday,
+  applySchedule, toApiRow, formatTime, formatRange, groupAtoms, describeRepeat, nyToday,
 } from './recurrence';
 import {
   addDays, isoWeekday, intervalsOn, occursOn, closesOn, coversDate,
 } from './scheduleRules';
+import {
+  holidayOn, holidayName, describeHolidayDates, describeHolidayTimes,
+} from './holidays';
 
 const WEEKDAY_HEADERS = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'];
 const DAY_NAMES = ['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday'];
@@ -23,23 +25,17 @@ const formatInterval = ({ open, close }) => {
   return `${time(open)}–${time(close)}${close > 24 * 60 ? ' (+1)' : ''}`;
 };
 
-// What one date looks like: the special hours on it, the closures that fall on it (or skip
-// it), and each card that falls on it (or skips it).
+// What one date looks like: the holidays on it (one-off dates first, which replace a closure
+// that repeats), and each card that falls on it (or skips it).
 function describeDate(schedule, date) {
   const cards = groupAtoms(schedule.atoms);
-  const special = schedule.specialHours.filter(entry => rowsOf({ atoms: [], specialHours: [entry] })
-    .some(row => coversDate(row, date)));
-  const closureOn = (closure, skips) =>
-    rowsOf({ atoms: [], closures: [{ ...closure, exdates: skips }] })
-      .some(row => closesOn(row, date));
-  const closures = schedule.closures
-    .map((closure, index) => ({
-      closure,
-      index,
-      closes: closureOn(closure, closure.exdates),
-      skipped: closure.exdates.includes(date) && closureOn(closure, without(closure.exdates, date)),
-    }))
-    .filter(({ closes, skipped }) => closes || skipped);
+  const found = schedule.holidays
+    .map((holiday, index) => ({ holiday, index, how: holidayOn(holiday, date) }))
+    .filter(({ how }) => how);
+  const hasOnce = found.some(({ how }) => how === 'once');
+  const holidays = found
+    .map(item => ({ ...item, replaced: hasOnce && item.how === 'yearly' }))
+    .sort((a, b) => Number(a.replaced) - Number(b.replaced));
   const cardOn = (card, skips) =>
     rowsOf({ atoms: card.atoms.map(atom => ({ ...atom, exdates: skips })) })
       .some(row => occursOn(row, date));
@@ -50,15 +46,20 @@ function describeDate(schedule, date) {
       skipped: card.exdates.includes(date) && cardOn(card, without(card.exdates, date)),
     }))
     .filter(({ occurs, skipped }) => occurs || skipped);
-  return { special, closures, series };
+  return { holidays, hasOnce, series };
 }
 
-// What a date shows in the calendar: its look, its marker, and a sentence for screen readers.
-function dayKind({
-  intervals, isSpecial, isClosure, isSkipped,
-}) {
-  if (isSpecial) return { kind: 'special', marker: '★', text: 'special hours' };
-  if (isClosure) return { kind: 'closure', marker: '✕', text: 'closed (repeating closure)' };
+// What a date shows in the calendar: its look, its marker, a word in place of hours, and a
+// sentence for screen readers. Holidays read "Closed" in the date rather than with a symbol.
+function dayKind({ intervals, isHoliday, isSkipped }) {
+  if (isHoliday && intervals.length) {
+    return { kind: 'special', marker: '★', text: 'holiday or exception, different hours' };
+  }
+  if (isHoliday) {
+    return {
+      kind: 'closure', marker: '', word: 'Closed', text: 'closed (holiday or exception)',
+    };
+  }
   if (isSkipped && !intervals.length) return { kind: 'skip', marker: '⊘', text: 'skipped, closed' };
   if (intervals.length) return { kind: 'open', marker: isSkipped ? '⊘' : '', text: 'open' };
   return { kind: 'closed', marker: '', text: 'closed' };
@@ -66,20 +67,20 @@ function dayKind({
 
 // Why a card's hours don't apply on the selected date.
 function notUsedBecause(details, skipped) {
-  if (details.special.length) return 'Not used this day. Special hours replace it.';
-  const closure = details.closures.find(({ skipped: closureSkipped }) => !closureSkipped);
-  if (closure) {
-    const label = closure.closure.description;
-    return `Not used this day. Closed${label ? ` for ${label}` : ''}.`;
+  const holiday = details.holidays.find(({ replaced }) => !replaced);
+  if (holiday) {
+    const label = holiday.holiday.description;
+    const by = label || 'A holiday or exception';
+    return `Not used this day. ${by} replaces it.`;
   }
   return skipped ? 'Skipped this day.' : '';
 }
 
 // A month calendar of the hours the schedule gives, so the street team can see what they
-// entered. Clicking a date lists what falls on it, where one occurrence of repeating hours, or
-// one year of a closure that repeats, can be skipped without touching the rest.
+// entered. Clicking a date lists what falls on it, where one occurrence of repeating hours can
+// be skipped without touching the rest, and holidays can be opened to edit.
 function SchedulePreview({
-  schedule, onEditCard, onSkipClosure, onAddSpecialHours, viewMode, today: todayProp,
+  schedule, onEditCard, onEditHoliday, onAddSpecialHours, viewMode, today: todayProp,
 }) {
   const today = todayProp || nyToday();
   const [month, setMonth] = useState(today.slice(0, 7));
@@ -134,13 +135,11 @@ function SchedulePreview({
       <div className="oh-calendar-grid">
         {weeks.flat().map((date) => {
           const intervals = intervalsOn(rows, date);
-          const isSpecial = rows.some(row => coversDate(row, date));
-          const isClosure = !isSpecial && rows.some(row => closesOn(row, date));
-          const isSkipped = schedule.atoms.some(atom => atom.exdates.includes(date)) ||
-            schedule.closures.some(closure => closure.exdates.includes(date));
-          const { kind, marker, text } = dayKind({
-            intervals, isSpecial, isClosure, isSkipped,
-          });
+          const isHoliday = rows.some(row => coversDate(row, date) || closesOn(row, date));
+          const isSkipped = schedule.atoms.some(atom => atom.exdates.includes(date));
+          const {
+            kind, marker, word, text,
+          } = dayKind({ intervals, isHoliday, isSkipped });
           const hours = intervals.map(formatInterval).join(', ');
           const label = [
             `${DAY_NAMES[isoWeekday(date) % 7]}, ${moment(date).format('MMM D')}: ${text}`,
@@ -164,6 +163,7 @@ function SchedulePreview({
                 <span>{Number(date.slice(8))}</span>
                 <span>{marker}</span>
               </span>
+              {word && <span className="oh-cal-hours" aria-hidden="true">{word}</span>}
               {intervals.map(interval => (
                 <span key={`${interval.open}-${interval.close}`} className="oh-cal-hours">
                   {formatInterval(interval)}
@@ -176,8 +176,8 @@ function SchedulePreview({
       <div className="oh-legend">
         <span><span className="oh-swatch is-open" />Open</span>
         <span><span className="oh-swatch is-closed" />Closed</span>
-        <span>★ Special</span>
-        <span>✕ Repeating closure</span>
+        <span><span className="oh-swatch is-closure" />Holiday: closed</span>
+        <span><span className="oh-swatch is-special" />★ Holiday: different hours</span>
         <span>⊘ Skipped</span>
         <span><span className="oh-swatch is-today" />Today</span>
       </div>
@@ -185,44 +185,39 @@ function SchedulePreview({
       {details && (
         <div className="oh-day-panel">
           <h3>{moment(selected).format('dddd, MMM D, YYYY')}</h3>
-          {details.special.map(entry => (
-            <div key={describeSpecialHours(entry)} className="oh-day-item is-special">
-              <span className="oh-flex">
-                <strong>★ {describeSpecialHours(entry)}</strong>
-                <span>Replaces everything else that day.</span>
-              </span>
-            </div>
-          ))}
-          {details.closures.map(({ closure, index, skipped }) => (
+          {details.holidays.map(({ holiday, index, replaced }) => (
             <div
               key={index}
               className={`oh-day-item ${
-                skipped || details.special.length ? 'is-struck' : 'is-closure'
+                replaced ? 'is-struck' : `is-${holiday.closed === false ? 'special' : 'closure'}`
               }`}
             >
               <span className="oh-flex">
-                <strong>✕ Closed{closure.description ? ` · ${closure.description}` : ''}</strong>
-                <span>{describeClosure(closure)}</span>
+                <strong>
+                  {describeHolidayTimes(holiday)}
+                  {holiday.description ? ` · ${holiday.description}` : ''}
+                </strong>
+                <span>{describeHolidayDates(holiday)}</span>
+                <span>
+                  {replaced
+                    ? 'Not used this day. Other holidays or exceptions on this date replace it.'
+                    : 'Replaces the regular hours this day.'}
+                </span>
               </span>
-              {!viewMode && !details.special.length && (
+              {!viewMode && onEditHoliday && !holiday.legacy && (
                 <button
                   type="button"
                   className="oh-btn oh-small"
-                  onClick={() => {
-                    onSkipClosure(index, selected, skipped);
-                    done(skipped
-                      ? `Closed again on ${selectedDay}.`
-                      : `Skipped this closure on ${selectedDay}.`);
-                  }}
+                  aria-label={`Edit ${holidayName(holiday)}`}
+                  onClick={() => onEditHoliday(index)}
                 >
-                  {skipped ? 'Close as usual' : 'Open as usual this time'}
+                  Edit
                 </button>
               )}
             </div>
           ))}
           {details.series.map(({ card, skipped }) => {
-            const replaced = details.special.length ||
-              details.closures.some(({ skipped: closureSkipped }) => !closureSkipped);
+            const replaced = details.holidays.some(({ replaced: other }) => !other);
             const reason = notUsedBecause(details, skipped);
             return (
               <div
@@ -254,16 +249,16 @@ function SchedulePreview({
             );
           })}
           <span className="oh-day-notice" role="status">{notice}</span>
-          {!details.special.length && !details.closures.length && !details.series.length && (
+          {!details.holidays.length && !details.series.length && (
             <div className="oh-muted">Closed</div>
           )}
-          {!viewMode && !details.special.length && (
+          {!viewMode && !details.hasOnce && (
             <button
               type="button"
               className="oh-btn oh-dashed"
               onClick={() => onAddSpecialHours(selected)}
             >
-              + Add special hours for this day
+              + Add different hours for this day
             </button>
           )}
         </div>
@@ -275,13 +270,12 @@ function SchedulePreview({
 SchedulePreview.propTypes = {
   schedule: PropTypes.shape({
     atoms: PropTypes.arrayOf(PropTypes.shape({})).isRequired,
-    closures: PropTypes.arrayOf(PropTypes.shape({})).isRequired,
-    specialHours: PropTypes.arrayOf(PropTypes.shape({})).isRequired,
+    holidays: PropTypes.arrayOf(PropTypes.shape({})).isRequired,
   }).isRequired,
   // (card, 'skip' | 'unskip', date)
   onEditCard: PropTypes.func,
-  // (closure index, date, whether it's skipped already)
-  onSkipClosure: PropTypes.func,
+  // (holiday index)
+  onEditHoliday: PropTypes.func,
   // (date)
   onAddSpecialHours: PropTypes.func,
   viewMode: PropTypes.bool,
@@ -291,7 +285,7 @@ SchedulePreview.propTypes = {
 
 SchedulePreview.defaultProps = {
   onEditCard: null,
-  onSkipClosure: () => {},
+  onEditHoliday: null,
   onAddSpecialHours: () => {},
   viewMode: false,
   today: null,

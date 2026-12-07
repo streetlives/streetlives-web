@@ -206,6 +206,11 @@
 .oh-switch > span > span { position: absolute; top: 3px; left: 3px; width: 18px; height: 18px; border-radius: 50%; background: #fff; transition: left .12s; }
 .oh-switch[aria-checked="true"] > span { background: var(--oh-action); }
 .oh-switch[aria-checked="true"] > span > span { left: 19px; }
+/* Off and can't be turned on: greyed out, so it doesn't read as just "off". */
+.oh-switch:disabled { cursor: not-allowed; }
+.oh-switch:disabled > span { background: var(--oh-tint); border: 1px dashed var(--oh-line-strong); }
+.oh-switch:disabled > span > span { top: 2px; left: 2px; background: var(--oh-line-strong); }
+.oh-label.is-disabled { color: var(--oh-muted); }
 
 .oh-inline { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
 .oh-field { display: flex; flex-direction: column; gap: 8px; }
@@ -323,7 +328,10 @@
   justify-content: center;
 }
 .oh-exception-icon.is-special { background: #fff0bf; color: #5e4500; }
-.oh-exception-actions { display: flex; align-items: center; justify-content: flex-end; }
+.oh-exception-actions { display: flex; align-items: center; justify-content: flex-end; gap: 12px; }
+.oh-exception-actions .oh-danger-link { display: inline-flex; align-items: center; gap: 4px; }
+.oh-exception-note { margin: -4px 16px 10px 56px; }
+.oh-exception-icon:empty { width: 14px; height: 14px; border-radius: 4px; justify-self: center; }
 
 /* The holiday and exception dialog */
 .oh-overlay.is-centered {
@@ -404,6 +412,10 @@
 .oh-cal-day.is-closed, .oh-swatch.is-closed { background: var(--oh-tint); color: var(--oh-muted); }
 .oh-cal-day.is-closure { background: #fbe6e3; color: #8e2314; }
 .oh-cal-day.is-special { background: #fff0bf; color: #5e4500; }
+.oh-cal-day.is-closure .oh-cal-hours, .oh-cal-day.is-special .oh-cal-hours { font-weight: 600; }
+.oh-swatch.is-closure { background: #fbe6e3; border: 1px solid #e8b9b2; }
+.oh-swatch.is-special { background: #fff0bf; border: 1px solid #e6cf80; }
+.oh-swatch.is-skip { background: #e6e6e2; border: 1px solid #b5b5b0; }
 .oh-cal-day.is-skip { background: #e6e6e2; color: var(--oh-ink-2); }
 .oh-cal-day.is-outside { opacity: .5; }
 .oh-cal-day.is-today { box-shadow: inset 0 0 0 2px var(--oh-ink); }

@@ -8,8 +8,9 @@ import Icon from '../../../components/icon';
 import { DAYS, OCCASIONS } from '../../../Constants';
 import InfoItem from './InfoItem';
 import {
-  readSchedule, isSpecialHours, groupAtoms, describeCard, describeClosure, describeSpecialHours,
+  readSchedule, isSpecialHours, groupAtoms, describeCard,
 } from '../../team/serviceForm/openingHours/recurrence';
+import { describeHoliday } from '../../team/serviceForm/openingHours/holidays';
 
 const renderSchedule = (schedule) => {
   if (schedule.length === 7 &&
@@ -78,10 +79,10 @@ const toEditorRow = row => ({
 });
 
 // Plain weekly hours as before ("Open Monday to Friday 9 AM to 5 PM"), then every other card
-// of hours in words ("1st and 3rd Sat of every month: 9AM to 5PM. Skips Nov 14"), then closures
-// that repeat and special hours such as holidays.
+// of hours in words ("1st and 3rd Sat of every month: 9AM to 5PM. Skips Nov 14"), then holidays
+// and exceptions.
 const renderFullSchedule = (openDays, specialRows) => {
-  const { atoms, closures, specialHours } =
+  const { atoms, holidays } =
     readSchedule([...openDays, ...specialRows].map(toEditorRow));
   const cards = groupAtoms(atoms);
   const isPlainWeekly = card => card.freq === 'WEEKLY' && card.interval <= 1 &&
@@ -95,8 +96,7 @@ const renderFullSchedule = (openDays, specialRows) => {
   const lines = [
     ...(weekly.length ? [renderSchedule(weekly)] : []),
     ...cards.filter(card => !isPlainWeekly(card)).map(describeCard),
-    ...closures.map(closure => `Closed: ${describeClosure(closure)}`),
-    ...specialHours.map(describeSpecialHours),
+    ...holidays.map(describeHoliday),
   ];
   return lines.map(line => <div key={line}>{line}</div>);
 };

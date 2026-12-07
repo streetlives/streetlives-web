@@ -13,10 +13,10 @@ import summarize from './summary';
 import PatternDrawer from './PatternDrawer';
 import { ERROR_STYLE, Segmented } from './controls';
 import {
-  readSchedule, applySchedule, isSpecialHoursValid, newAtom, groupAtoms, cardKey, addCard,
-  skipCardDate, unskipCardDate, describeCard, getCardError, getClosureError, describeConflicts,
-  fillWeek, nyToday, atomKey,
+  readSchedule, applySchedule, newAtom, groupAtoms, cardKey, addCard, skipCardDate,
+  unskipCardDate, describeCard, getCardError, describeConflicts, fillWeek, nyToday, atomKey,
 } from './recurrence';
+import { getHolidayError } from './holidays';
 import './OpeningHours.css';
 
 const NOTHING_ACTIVE = -1;
@@ -46,13 +46,13 @@ const isClosedMarker = row => row.closed && !row.freq && !row.validFrom;
 
 function getActive(rows, supportsRecurrence) {
   if (supportsRecurrence) {
-    const { atoms, closures, specialHours } = readSchedule(rows);
+    const { atoms, holidays } = readSchedule(rows);
     if (atoms.length) {
       return isAllDayEveryDay(groupAtoms(atoms)) ? IS_247_ACTIVE : IS_NOT_247_ACTIVE;
     }
     if (rows.some(isClosedMarker)) return IS_CLOSED;
-    // Only closures or special hours, such as a one-time event.
-    return closures.length || specialHours.length ? IS_NOT_247_ACTIVE : NOTHING_ACTIVE;
+    // Only holidays & exceptions, such as a one-time event.
+    return holidays.length ? IS_NOT_247_ACTIVE : NOTHING_ACTIVE;
   }
 
   const hours = rows;
@@ -140,8 +140,8 @@ class ServiceOpeningHours extends Component {
       // The card open in the drawer: the atoms it was opened with or made since, the atoms
       // to go back to on Cancel, and the element to return focus to.
       drawer: null,
-      // A date from the calendar to add special hours on.
-      exceptionDate: null,
+      // What the calendar asked the holidays & exceptions to open: { index } or { date }.
+      exceptionRequest: null,
     };
     this.savedHours = JSON.stringify(this.getHoursToSave());
   }
@@ -248,13 +248,14 @@ class ServiceOpeningHours extends Component {
   ));
 
   // Opens the holidays and exceptions dialog on a date picked in the calendar.
-  onAddSpecialHours = date => this.setState({ exceptionDate: date });
+  onAddSpecialHours = date => this.setState({ exceptionRequest: { date } });
 
-  onExceptionDateHandled = () => this.setState({ exceptionDate: null });
+  // Opens a holiday picked in the calendar.
+  onEditHoliday = index => this.setState({ exceptionRequest: { index } });
 
-  onExceptions = changes => this.setState(({ schedule }) => ({
-    schedule: { ...schedule, ...changes },
-  }));
+  onExceptionRequestHandled = () => this.setState({ exceptionRequest: null });
+
+  onHolidays = holidays => this.onScheduleChange('holidays', holidays);
 
   // Applies an operation to the drawer's card. The cards regroup afterwards, so the drawer
   // follows the atoms the operation leaves on that card; if it leaves none, the drawer closes.
@@ -274,17 +275,6 @@ class ServiceOpeningHours extends Component {
 
   onSkipCardDate = (card, action, date) =>
     this.onEditCard(card)(action === 'skip' ? skipCardDate : unskipCardDate, date);
-
-  onSkipClosure = (index, date, skipped) => this.onScheduleChange(
-    'closures',
-    this.state.schedule.closures.map((closure, i) => {
-      if (i !== index) return closure;
-      const exdates = skipped
-        ? closure.exdates.filter(d => d !== date)
-        : [...closure.exdates, date].sort();
-      return { ...closure, exdates };
-    }),
-  );
 
   // The schedule in the selected mode: 24/7 is open all day, every day.
   getSchedule = () => (this.state.active === IS_247_ACTIVE
@@ -367,11 +357,9 @@ class ServiceOpeningHours extends Component {
     if (!this.props.supportsRecurrence) return checkAllHoursValid(hours);
     const schedule = this.getSchedule();
     const cards = groupAtoms(schedule.atoms);
-    return (active !== IS_NOT_247_ACTIVE || cards.length + schedule.closures.length +
-      schedule.specialHours.length > 0) &&
+    return (active !== IS_NOT_247_ACTIVE || cards.length + schedule.holidays.length > 0) &&
       !cards.some(getCardError) &&
-      !schedule.closures.some(getClosureError) &&
-      schedule.specialHours.every(isSpecialHoursValid) &&
+      !schedule.holidays.some(getHolidayError) &&
       !describeConflicts(schedule).length;
   }
 
@@ -383,11 +371,10 @@ class ServiceOpeningHours extends Component {
     const schedule = this.getSchedule();
     const cards = groupAtoms(schedule.atoms);
     const isEmpty = active === IS_NOT_247_ACTIVE &&
-      !cards.length && !schedule.closures.length && !schedule.specialHours.length;
+      !cards.length && !schedule.holidays.length;
     return (isEmpty ? 1 : 0) +
       cards.filter(getCardError).length +
-      schedule.closures.filter(getClosureError).length +
-      schedule.specialHours.filter(entry => !isSpecialHoursValid(entry)).length +
+      schedule.holidays.filter(getHolidayError).length +
       describeConflicts(schedule).length;
   }
 
@@ -507,7 +494,7 @@ class ServiceOpeningHours extends Component {
 
   // The editor for calendar-style schedules: a week table with the calendar beside it.
   renderEditor() {
-    const { active, schedule, exceptionDate } = this.state;
+    const { active, schedule, exceptionRequest } = this.state;
     const showsCalendar = active === IS_NOT_247_ACTIVE || active === IS_247_ACTIVE;
     const cards = groupAtoms(schedule.atoms);
     const conflicts = showsCalendar ? describeConflicts(this.getSchedule()) : [];
@@ -575,11 +562,10 @@ class ServiceOpeningHours extends Component {
             )}
             {showsCalendar && (
               <ExceptionsEdit
-                closures={schedule.closures}
-                specialHours={schedule.specialHours}
-                onChange={this.onExceptions}
-                requestedDate={exceptionDate}
-                onRequestHandled={this.onExceptionDateHandled}
+                holidays={schedule.holidays}
+                onChange={this.onHolidays}
+                request={exceptionRequest}
+                onRequestHandled={this.onExceptionRequestHandled}
               />
             )}
             {conflicts.map(conflict => (
@@ -593,7 +579,7 @@ class ServiceOpeningHours extends Component {
               <SchedulePreview
                 schedule={this.getSchedule()}
                 onEditCard={active === IS_247_ACTIVE ? null : this.onSkipCardDate}
-                onSkipClosure={this.onSkipClosure}
+                onEditHoliday={this.onEditHoliday}
                 onAddSpecialHours={this.onAddSpecialHours}
               />
             </aside>
@@ -658,14 +644,13 @@ class ServiceOpeningHours extends Component {
         {active === IS_NOT_247_ACTIVE &&
           (supportsRecurrence ? this.renderSeries() : this.renderWeekdays())}
         {showsCalendar && (
-          <ExceptionsView closures={schedule.closures} specialHours={schedule.specialHours} />
+          <ExceptionsView holidays={schedule.holidays} />
         )}
         {showsCalendar && (
           <SchedulePreview
             schedule={this.getSchedule()}
             viewMode={viewMode}
             onEditCard={active === IS_247_ACTIVE ? null : this.onSkipCardDate}
-            onSkipClosure={this.onSkipClosure}
           />
         )}
         {showsCalendar && !viewMode && conflicts.map(conflict => (
@@ -677,7 +662,7 @@ class ServiceOpeningHours extends Component {
               {!allHoursValid && (
                 <div style={{ color: '#A02733', fontSize: '0.8em' }}>
                   {supportsRecurrence
-                    ? 'Please fix the hours or special hours above'
+                    ? 'Please fix the hours or holidays & exceptions above'
                     : 'Missing hours for some selected days'}
                 </div>
               )}

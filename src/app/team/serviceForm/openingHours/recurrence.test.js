@@ -1,22 +1,20 @@
 import {
-  applySchedule, readSchedule, newAtom, newClosure, groupAtoms, setCardDays, addRange,
+  applySchedule, readSchedule, newAtom, groupAtoms, setCardDays, addRange,
   updateRange, removeRangeOnDay, updateCard, mergeCardRanges, describeCard,
-  describeRepeat, describeClosure, describeWeeks, describeSpecialHours, getCardError,
-  getClosureError, describeConflicts, EMPTY_SCHEDULE, getCardErrors, setDayRanges, plainCardOn,
-  dayCardOn, fillWeek, describeClosureWhen, upcomingClosureDates,
-  describeSchedule, upcomingDates, skipCardDate, nextRange, copyDay,
+  describeRepeat, describeWeeks, getCardError, describeConflicts, EMPTY_SCHEDULE,
+  getCardErrors, setDayRanges, plainCardOn, dayCardOn, fillWeek, describeSchedule,
+  upcomingDates, skipCardDate, nextRange, copyDay,
 } from './recurrence';
+import {
+  newHoliday, newDate, newRule, describeHoliday,
+} from './holidays';
 import { DAYS } from '../../../../Constants';
 
 const TODAY = '2026-11-01';
 const WEEKDAYS = DAYS.slice(0, 5);
-const christmas = {
-  validFrom: '2026-12-25',
-  validTo: '',
-  closed: true,
-  hours: [],
-  description: 'Christmas Day',
-};
+const christmas = newHoliday({
+  description: 'Christmas Day', dates: [newDate({ from: '2026-12-25' })],
+});
 const atoms = (days, ranges, settings = {}) => days.flatMap(day => ranges
   .map(([opensAt, closesAt]) => newAtom({
     ...settings, day, opensAt, closesAt,
@@ -117,7 +115,7 @@ describe('applySchedule and readSchedule', () => {
     ]);
   });
 
-  it('round-trips repeating hours, closures and special hours', () => {
+  it('round-trips repeating hours and holidays', () => {
     const schedule = {
       atoms: [
         ...atoms(WEEKDAYS, [['09:00', '13:00'], ['14:00', '17:00']]),
@@ -128,44 +126,23 @@ describe('applySchedule and readSchedule', () => {
         newAtom({ freq: 'MONTHLY', monthDays: '15', validTo: '2027-06-30' }),
         ...atoms(['Friday'], [['22:00', '02:00']]),
       ],
-      closures: [
-        newClosure({ description: 'Christmas Day' }),
-        newClosure({
-          month: '11', on: 'weekday', weeks: ['4'], day: 'Thursday', description: 'Thanksgiving',
+      holidays: [
+        newHoliday({
+          description: 'Thanksgiving, Christmas and New Year',
+          yearly: true,
+          dates: [newDate({ from: '2026-12-25', to: '2027-01-01', isRange: true })],
+          rules: [newRule()],
         }),
-        newClosure({ month: '8', on: 'month' }),
-        newClosure({
-          freq: 'MONTHLY', on: 'weekday', weeks: ['-1'], day: 'Friday', exdates: ['2026-12-25'],
+        newHoliday({
+          yearly: true,
+          dates: [newDate({ from: '2027-08-01', to: '2027-08-31', isRange: true })],
         }),
+        christmas,
       ],
-      specialHours: [christmas],
     };
     const reread = read(save(schedule.atoms).concat(applySchedule({ ...schedule, atoms: [] })));
     expect(summary(reread.atoms)).toEqual(summary(schedule.atoms));
-    expect(reread.closures).toEqual(schedule.closures);
-    expect(reread.specialHours).toEqual(schedule.specialHours);
-  });
-
-  it('saves closures as closed rows with a repeat rule', () => {
-    expect(applySchedule({
-      atoms: [],
-      closures: [
-        newClosure({
-          month: '11', on: 'weekday', weeks: ['4'], day: 'Thursday',
-        }),
-        newClosure({ month: '8', on: 'month' }),
-      ],
-    })).toEqual([
-      {
-        closed: true, freq: 'YEARLY', bymonth: '11', byday: '4TH',
-      },
-      {
-        closed: true,
-        freq: 'YEARLY',
-        bymonth: '8',
-        bymonthday: Array.from({ length: 31 }, (_, i) => i + 1).join(','),
-      },
-    ]);
+    expect(reread.holidays).toEqual(schedule.holidays);
   });
 
   it('joins overnight hours that were split at midnight', () => {
@@ -193,15 +170,16 @@ describe('applySchedule and readSchedule', () => {
         exdates: ['2026-10-27', '2026-11-03'],
       },
       { closed: true, validFrom: '2026-10-12', validTo: '2026-10-12' },
-      { ...christmas, validTo: christmas.validFrom },
+      {
+        closed: true, validFrom: '2026-12-25', validTo: '2026-12-25', description: 'Christmas Day',
+      },
       {
         closed: true, freq: 'YEARLY', bymonth: '12', bymonthday: '25', validTo: '2025-12-31',
       },
     ]);
     expect(summary(schedule.atoms)).toEqual(['Tue: 9AM to 5PM. Skips Nov 3']);
-    expect(schedule.specialHours.map(describeSpecialHours))
+    expect(schedule.holidays.map(describeHoliday))
       .toEqual(['Dec 25, 2026 (Christmas Day): Closed']);
-    expect(schedule.closures).toEqual([]);
   });
 
   it('keeps an older closure limited to one weekday to that weekday', () => {
@@ -209,18 +187,16 @@ describe('applySchedule and readSchedule', () => {
       closed: true, weekday: 'Saturday', validFrom: '2026-12-01', validTo: '2026-12-31',
     };
     const schedule = read([saturdaysInDecember]);
-    expect(schedule.specialHours.map(describeSpecialHours))
-      .toEqual(['Dec 1 through Dec 31, 2026: Closed on Saturdays']);
-    expect(applySchedule(schedule)).toEqual([{ ...saturdaysInDecember, description: null }]);
+    expect(schedule.holidays.map(describeHoliday))
+      .toEqual(['Dec 1 through Dec 31, 2026, on Saturdays: Closed']);
+    expect(applySchedule(schedule)).toEqual([saturdaysInDecember]);
     expect(describeConflicts({
       ...schedule,
-      specialHours: [...schedule.specialHours, {
-        validFrom: '2026-12-02',
-        validTo: '',
+      holidays: [...schedule.holidays, newHoliday({
         closed: false,
         hours: [{ opensAt: '10:00', closesAt: '14:00' }],
-        description: '',
-      }],
+        dates: [newDate({ from: '2026-12-02' })],
+      })],
     }, TODAY)).toEqual([]);
   });
 
@@ -230,10 +206,10 @@ describe('applySchedule and readSchedule', () => {
       { validFrom: '2026-10-31', opensAt: '10:00', closesAt: '14:00' },
       { validFrom: TODAY, opensAt: '10:00', closesAt: '14:00' },
     ]);
-    expect(schedule.specialHours.map(entry => entry.validFrom)).toEqual([TODAY]);
+    expect(schedule.holidays.map(holiday => holiday.dates[0].from)).toEqual([TODAY]);
   });
 
-  it('does not treat a whole-service closure as hours, closures or special hours', () => {
+  it('does not treat a whole-service closure as hours or holidays', () => {
     expect(read([{ closed: true }])).toEqual(EMPTY_SCHEDULE);
   });
 });
@@ -270,29 +246,6 @@ describe('describeRepeat', () => {
   });
 });
 
-describe('describeClosure', () => {
-  it('names the closure', () => {
-    expect(describeClosure(newClosure({ description: 'Christmas Day' })))
-      .toBe('Every December 25 (Christmas Day)');
-    expect(describeClosure(newClosure({
-      month: '11', on: 'weekday', weeks: ['4'], day: 'Thursday',
-    }))).toBe('Every 4th Thursday of November');
-    expect(describeClosure(newClosure({ month: '8', on: 'month' })))
-      .toBe('All of August, every year');
-    expect(describeClosure(newClosure({
-      freq: 'MONTHLY', on: 'weekday', weeks: ['-1'], day: 'Friday', exdates: ['2026-12-25'],
-    }))).toBe('The last Friday of every month. Skips Dec 25');
-  });
-
-  it('checks the days', () => {
-    ['Dec 25', '0', '32', '-99', '25,40'].forEach((monthDays) => {
-      expect(getClosureError(newClosure({ monthDays })))
-        .toBe('Days of the month look like 25 or 24,25 or -1 for the last day');
-    });
-    expect(getClosureError(newClosure({ monthDays: '24,25,-1' }))).toBeNull();
-  });
-});
-
 describe('describeConflicts', () => {
   it('finds hours on different cards that overlap', () => {
     expect(describeConflicts({
@@ -314,12 +267,22 @@ describe('describeConflicts', () => {
     }, TODAY)).toHaveLength(1);
   });
 
-  it('accepts a lunch break and a closure', () => {
+  it('accepts a lunch break and holidays', () => {
     expect(describeConflicts({
       atoms: atoms(WEEKDAYS, [['09:00', '13:00'], ['14:00', '17:00']]),
-      closures: [newClosure()],
-      specialHours: [christmas],
+      holidays: [newHoliday({ yearly: true, dates: [newDate({ from: '2026-12-25' })] }), christmas],
     }, TODAY)).toEqual([]);
+  });
+
+  it('finds a date that is both closed and open in holidays', () => {
+    expect(describeConflicts({
+      ...EMPTY_SCHEDULE,
+      holidays: [christmas, newHoliday({
+        closed: false,
+        hours: [{ opensAt: '10:00', closesAt: '14:00' }],
+        dates: [newDate({ from: '2026-12-24', to: '2026-12-26', isRange: true })],
+      })],
+    }, TODAY)).toEqual(['Dec 25, 2026 is both closed and open in holidays & exceptions']);
   });
 });
 
@@ -429,12 +392,14 @@ describe('describeSchedule', () => {
         ...atoms(WEEKDAYS, [['09:00', '17:00']]),
         ...atoms(['Saturday'], [['10:00', '14:00']], { freq: 'MONTHLY', weeks: ['1', '3'] }),
       ],
-      closures: [newClosure({
-        description: 'Thanksgiving', on: 'weekday', month: '11', weeks: ['4'],
-      })],
-      specialHours: [{ ...christmas, description: '' }],
+      holidays: [
+        newHoliday({
+          description: 'Thanksgiving', yearly: true, rules: [newRule()], dates: [],
+        }),
+        { ...christmas, description: '' },
+      ],
     })).toBe('Open Weekdays 9AM–5PM and 1st and 3rd Sat of every month 10AM–2PM · ' +
-      'Closed Thanksgiving · Special hours Dec 25');
+      'Holidays & exceptions: Thanksgiving and Closed');
   });
 
   it('says when there are no regular hours', () => {
@@ -453,39 +418,6 @@ describe('upcomingDates', () => {
       { date: '2026-12-05', skipped: false },
       { date: '2026-12-19', skipped: false },
     ]);
-  });
-});
-
-describe('describeClosureWhen', () => {
-  it('says when a closure falls, without its name', () => {
-    expect(describeClosureWhen(newClosure({
-      description: 'Christmas', validFrom: '2026-12-01',
-    }))).toBe('Every December 25. From Dec 1, 2026');
-  });
-});
-
-describe('upcomingClosureDates', () => {
-  it('lists the next dates a closure falls on', () => {
-    const thanksgiving = newClosure({
-      on: 'weekday', month: '11', weeks: ['4'], day: 'Thursday',
-    });
-    expect(upcomingClosureDates(thanksgiving, TODAY))
-      .toEqual(['2026-11-26', '2027-11-25', '2028-11-23']);
-  });
-
-  it('leaves out the dates it is open anyway', () => {
-    expect(upcomingClosureDates(newClosure({ exdates: ['2026-12-25'] }), TODAY))
-      .toEqual(['2027-12-25', '2028-12-25', '2029-12-25']);
-  });
-
-  it('counts a closed month once', () => {
-    expect(upcomingClosureDates(newClosure({ on: 'month', month: '8' }), TODAY))
-      .toEqual(['2027-08-01', '2028-08-01', '2029-08-01']);
-  });
-
-  it('stops at the date it ends', () => {
-    expect(upcomingClosureDates(newClosure({ validTo: '2027-12-31' }), TODAY))
-      .toEqual(['2026-12-25', '2027-12-25']);
   });
 });
 
@@ -538,12 +470,11 @@ describe('the schedule\'s note', () => {
     weekday, opensAt, closesAt, description, freq: 'WEEKLY', ...extra,
   });
 
-  it('is saved on every row of repeating hours, but not on closures or special hours', () => {
+  it('is saved on every row of repeating hours, but not on holidays', () => {
     const schedule = {
       ...EMPTY_SCHEDULE,
       atoms: atoms(['Monday', 'Tuesday'], [['09:00', '12:00'], ['13:00', '17:00']]),
-      closures: [newClosure({ description: 'Christmas Day' })],
-      specialHours: [christmas],
+      holidays: [{ ...christmas, yearly: true }, christmas],
       note: ' Bring ID ',
     };
     expect(applySchedule(schedule).map(({ description }) => description))

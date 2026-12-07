@@ -3,118 +3,140 @@ import PropTypes from 'prop-types';
 import moment from 'moment';
 
 import { DAYS } from '../../../../Constants';
+import { nextRange } from './recurrence';
 import {
-  WEEK_OPTIONS, MONTHS, newClosure, newSpecialHours, describeClosureRule, getClosureError,
-  getSpecialHoursError, upcomingClosureDates, describeSpecialDates, describeSpecialTimes,
-  nextRange,
-} from './recurrence';
+  MONTHS, NTH_OPTIONS, newDate, newRule, getHolidayError, upcomingHolidayDates,
+  describeHolidayTimes,
+} from './holidays';
 import {
-  Segmented, DateAction, TimeInput, NextDayTag, TrashIcon, useId, useModal, useFocusNext,
+  Segmented, Switch, TimeInput, NextDayTag, TrashIcon, useId, useModal, useFocusNext,
 } from './controls';
 
-const ONCE = 'ONCE';
-const HOW_OFTEN = [
-  { value: ONCE, label: 'One date' },
-  { value: 'YEARLY', label: 'Every year' },
-  { value: 'MONTHLY', label: 'Every month' },
-];
 const WHAT_HAPPENS = [
   { value: 'closed', label: 'Closed' },
   { value: 'hours', label: 'Different hours' },
 ];
-const WHICH_DAY = [
-  { value: 'days', label: 'Date(s)' },
-  { value: 'weekday', label: 'A weekday' },
-  { value: 'month', label: 'Whole month' },
-];
 const DEFAULT_HOURS = { opensAt: '09:00', closesAt: '17:00' };
 
-const lowerFirst = text => text[0].toLowerCase() + text.slice(1);
 const timesOf = ({ opensAt, closesAt }) => ({ opensAt, closesAt });
 
-function MonthSelect({ value, onChange }) {
+// "Fri, Dec 25, 2026", "Fri, Dec 25, 2026 – Fri, Jan 1, 2027".
+const formatRun = ({ from, to }) => {
+  const format = date => moment(date).format('ddd, MMM D, YYYY');
+  return from === to ? format(from) : `${format(from)} – ${format(to)}`;
+};
+
+function RuleRow({
+  rule, index, onChange, onRemove,
+}) {
+  const label = `Holiday that moves ${index + 1}`;
   return (
-    <select
-      className="oh-input"
-      aria-label="Month"
-      value={value}
-      onChange={e => onChange(e.target.value)}
-    >
-      {MONTHS.map((month, i) => <option key={month} value={String(i + 1)}>{month}</option>)}
-    </select>
+    <div className="oh-inline" role="group" aria-label={label}>
+      <span>The</span>
+      <select
+        className="oh-input"
+        aria-label="Which week"
+        value={rule.week}
+        onChange={e => onChange({ week: e.target.value })}
+      >
+        {NTH_OPTIONS.map(option => (
+          <option key={option.value} value={option.value}>{option.label}</option>
+        ))}
+      </select>
+      <select
+        className="oh-input"
+        aria-label="Weekday"
+        value={rule.day}
+        onChange={e => onChange({ day: e.target.value })}
+      >
+        {DAYS.map(day => <option key={day} value={day}>{day}</option>)}
+      </select>
+      <span>of</span>
+      <select
+        className="oh-input"
+        aria-label="Month"
+        value={rule.month}
+        onChange={e => onChange({ month: e.target.value })}
+      >
+        {MONTHS.map((month, i) => <option key={month} value={String(i + 1)}>{month}</option>)}
+      </select>
+      <button
+        type="button"
+        className="oh-icon-btn"
+        aria-label={`Remove ${label}`}
+        onClick={onRemove}
+      >
+        <TrashIcon />
+      </button>
+    </div>
   );
 }
 
-MonthSelect.propTypes = {
-  value: PropTypes.string.isRequired,
+RuleRow.propTypes = {
+  rule: PropTypes.shape({ week: PropTypes.string, day: PropTypes.string, month: PropTypes.string })
+    .isRequired,
+  index: PropTypes.number.isRequired,
   onChange: PropTypes.func.isRequired,
+  onRemove: PropTypes.func.isRequired,
 };
 
-// Adds or edits a holiday or exception, with what it will do shown beside the fields: special
-// hours on one date or a run of dates, or a closure that repeats every year or month. Nothing
-// changes until it's added or saved.
+// Adds or edits a holiday or exception: closed or open with different hours, on one or more
+// dates or ranges, with one note for all of them. Closed dates can repeat every year, and then
+// also fall on a weekday of a month ("the 4th Thursday of November"). What it will do is shown
+// beside the fields. Nothing changes until it's added or saved.
 function ExceptionDialog({
-  kind, value, isNew, today, onSave, onCancel,
+  value, isNew, today, onSave, onCancel,
 }) {
-  const [often, setOften] = useState(kind === 'special' ? ONCE : value.freq);
-  const [name, setName] = useState(value.description);
-  const [closure, setClosure] = useState(() => {
-    const base = kind === 'closure' ? value : newClosure();
-    return { ...base, weeks: base.weeks.length ? base.weeks : ['1'] };
-  });
-  const [special, setSpecial] = useState(kind === 'special' ? value : newSpecialHours());
+  const [holiday, setHoliday] = useState(value);
   const [focusNext, isNext] = useFocusNext();
   const ref = useRef(null);
   const id = useId('exception');
   useModal(ref, onCancel);
 
-  const isOnce = often === ONCE;
-  const isYearly = often === 'YEARLY';
-  const draft = { ...closure, freq: isOnce ? closure.freq : often };
-  const update = changes => setClosure({ ...closure, ...changes });
-  const updateSpecial = changes => setSpecial({ ...special, ...changes });
-  const updateHours = (index, changes) => updateSpecial({
-    hours: special.hours.map((range, i) => (i === index ? { ...range, ...changes } : range)),
+  const update = changes => setHoliday({ ...holiday, ...changes });
+  const updateDate = (index, changes) => update({
+    dates: holiday.dates.map((date, i) => (i === index ? { ...date, ...changes } : date)),
+  });
+  const updateHours = (index, changes) => update({
+    hours: holiday.hours.map((range, i) => (i === index ? { ...range, ...changes } : range)),
+  });
+  const updateRule = (index, changes) => update({
+    rules: holiday.rules.map((rule, i) => (i === index ? { ...rule, ...changes } : rule)),
   });
 
-  const closureError = getClosureError(draft);
-  const dayError = getClosureError({ ...draft, validFrom: '', validTo: '' });
-  const closureDateError = dayError ? null : closureError;
-  const specialError = getSpecialHoursError(special);
-  const specialErrorOn = field => (specialError && specialError.field === field
-    ? specialError.message
-    : null);
-  const hasError = isOnce ? !!specialError : !!closureError;
-
-  const nextDates = isOnce || hasError ? [] : upcomingClosureDates(draft, today);
-  const nextLabel = nextDates.length > 1 ? `Next ${nextDates.length} dates` : 'Next date';
-  const formatNext = date => moment(date)
-    .format(draft.on === 'month' ? 'MMMM YYYY' : 'ddd, MMM D, YYYY');
-  const isSpecialHours = isOnce && !special.closed;
-  const addLabel = isSpecialHours ? 'Add special hours' : 'Add closure';
-
-  const changeOften = (next) => {
-    setOften(next);
-    if (next === 'MONTHLY' && closure.on === 'month') update({ on: 'days' });
+  // Saved as it's shown: the rules only while it repeats every year.
+  const toSave = {
+    ...holiday,
+    description: holiday.description.trim(),
+    rules: holiday.yearly ? holiday.rules : [],
   };
+  const error = getHolidayError(toSave);
+  const errorOn = (field, index) => (error && error.field === field &&
+    (index === undefined || error.index === index) ? error.message : null);
+  const runs = error ? [] : upcomingHolidayDates(toSave, today, 4);
+
   const changeHappens = (happens) => {
-    if (happens !== 'closed') focusNext(0);
-    updateSpecial(happens === 'closed'
-      ? { closed: true, hours: [] }
-      : {
-        closed: false,
-        weekday: '',
-        hours: special.hours.length ? special.hours : [{ ...DEFAULT_HOURS }],
-      });
+    if (happens === 'closed') {
+      update({ closed: true, hours: [] });
+      return;
+    }
+    focusNext('hours-0');
+    update({
+      closed: false,
+      yearly: false,
+      hours: holiday.hours.length ? holiday.hours : [{ ...DEFAULT_HOURS }],
+    });
+  };
+  const addDate = (isRange) => {
+    focusNext(`date-${holiday.dates.length}`);
+    update({ dates: [...holiday.dates, newDate({ isRange })] });
   };
   const save = (e) => {
     e.preventDefault();
-    if (hasError) return;
-    const description = name.trim();
-    onSave(isOnce
-      ? { kind: 'special', value: { ...special, description } }
-      : { kind: 'closure', value: { ...draft, description } });
+    if (!error) onSave(toSave);
   };
+
+  const addLabel = holiday.closed ? 'Add closure' : 'Add different hours';
 
   return (
     <div className="oh-overlay is-centered">
@@ -143,68 +165,25 @@ function ExceptionDialog({
         <div className="oh-dialog-body">
           <div className="oh-stack">
             <div className="oh-dialog-grid">
-              <span className="oh-label">1. How often?</span>
+              <span className="oh-label">1. What happens?</span>
               <Segmented
-                label="How often"
-                value={often}
-                options={HOW_OFTEN}
-                onChange={changeOften}
+                label="What happens on these dates"
+                value={holiday.closed ? 'closed' : 'hours'}
+                options={WHAT_HAPPENS}
+                onChange={changeHappens}
               />
 
-              {isOnce && <span className="oh-label">2. What happens?</span>}
-              {isOnce && (
-                <Segmented
-                  label="What happens that day"
-                  value={special.closed ? 'closed' : 'hours'}
-                  options={WHAT_HAPPENS}
-                  onChange={changeHappens}
-                />
-              )}
-
-              {isOnce && (
-                <div className="oh-dialog-wide">
-                  <span className="oh-label">3. Which date?</span>
-                  <div className="oh-two">
-                    <label htmlFor={`${id}-date`} className="oh-note">
-                      Date
-                      <input
-                        id={`${id}-date`}
-                        type="date"
-                        className="oh-input"
-                        value={special.validFrom}
-                        onChange={e => updateSpecial({ validFrom: e.target.value })}
-                      />
-                    </label>
-                    <label htmlFor={`${id}-until`} className="oh-note">
-                      Through (optional)
-                      <input
-                        id={`${id}-until`}
-                        type="date"
-                        className="oh-input"
-                        aria-invalid={!!specialErrorOn('validTo')}
-                        aria-describedby={`${id}-until-error`}
-                        value={special.validTo}
-                        onChange={e => updateSpecial({ validTo: e.target.value })}
-                      />
-                    </label>
-                  </div>
-                  <span id={`${id}-until-error`} className="oh-field-error">
-                    {specialErrorOn('validTo') && <strong>! {specialErrorOn('validTo')}</strong>}
-                  </span>
-                </div>
-              )}
-
-              {isSpecialHours && (
+              {!holiday.closed && (
                 <div className="oh-dialog-wide">
                   <span className="oh-label">Hours</span>
-                  {special.hours.map((range, i) => (
+                  {holiday.hours.map((range, i) => (
                     // eslint-disable-next-line react/no-array-index-key
                     <div key={i} className="oh-drawer-range">
                       <TimeInput
                         label={`Range ${i + 1} opens`}
                         value={range.opensAt || ''}
                         invalid={!range.opensAt}
-                        focusOnMount={isNext(i)}
+                        focusOnMount={isNext(`hours-${i}`)}
                         onChange={opensAt => updateHours(i, { opensAt })}
                       />
                       <span>to</span>
@@ -215,13 +194,13 @@ function ExceptionDialog({
                         onChange={closesAt => updateHours(i, { closesAt })}
                       />
                       <NextDayTag range={range} />
-                      {special.hours.length > 1 && (
+                      {holiday.hours.length > 1 && (
                         <button
                           type="button"
                           className="oh-icon-btn"
                           aria-label={`Remove range ${i + 1}`}
-                          onClick={() => updateSpecial({
-                            hours: special.hours.filter((_, j) => j !== i),
+                          onClick={() => update({
+                            hours: holiday.hours.filter((_, j) => j !== i),
                           })}
                         >
                           <TrashIcon />
@@ -229,19 +208,15 @@ function ExceptionDialog({
                       )}
                     </div>
                   ))}
-                  {specialErrorOn('hours') && (
-                    <span className="oh-field-error">
-                      <strong>! {specialErrorOn('hours')}</strong>
-                    </span>
+                  {errorOn('hours') && (
+                    <span className="oh-field-error"><strong>! {errorOn('hours')}</strong></span>
                   )}
                   <button
                     type="button"
                     className="oh-link oh-start"
                     onClick={() => {
-                      focusNext(special.hours.length);
-                      updateSpecial({
-                        hours: [...special.hours, timesOf(nextRange(special.hours))],
-                      });
+                      focusNext(`hours-${holiday.hours.length}`);
+                      update({ hours: [...holiday.hours, timesOf(nextRange(holiday.hours))] });
                     }}
                   >
                     + Add a time range
@@ -249,179 +224,141 @@ function ExceptionDialog({
                 </div>
               )}
 
-              {!isOnce && <span className="oh-label">2. Which day?</span>}
-              {!isOnce && (
-                <Segmented
-                  label="Which day"
-                  value={draft.on}
-                  options={isYearly ? WHICH_DAY : WHICH_DAY.slice(0, 2)}
-                  onChange={on => update({ on })}
-                />
-              )}
-
-              {!isOnce && (
-                <div className="oh-dialog-value">
-                  {draft.on === 'days' && (
-                    <div className="oh-inline">
-                      {isYearly && (
-                        <MonthSelect value={draft.month} onChange={month => update({ month })} />
-                      )}
-                      <input
-                        className="oh-input oh-days-input"
-                        aria-label={isYearly ? 'Dates in the month' : 'Dates of the month'}
-                        aria-invalid={!!dayError}
-                        aria-describedby={`${id}-days`}
-                        placeholder={isYearly ? '25 or 24,25' : '1,15 or -1'}
-                        value={draft.monthDays}
-                        onChange={e => update({ monthDays: e.target.value.replace(/\s/g, '') })}
-                      />
-                    </div>
+              <div className="oh-dialog-wide">
+                <span className="oh-label">2. Which dates?</span>
+                <div className="oh-stack-sm">
+                  {holiday.dates.map((date, i) => {
+                    const label = date.isRange ? `Range ${i + 1}` : `Date ${i + 1}`;
+                    const dateError = errorOn('from', i) || errorOn('to', i);
+                    return (
+                      // eslint-disable-next-line react/no-array-index-key
+                      <div key={i} role="group" aria-label={label}>
+                        <div className="oh-inline">
+                          <DateInput
+                            label={date.isRange ? `${label} first date` : label}
+                            value={date.from}
+                            invalid={!!errorOn('from', i)}
+                            focusOnMount={isNext(`date-${i}`)}
+                            onChange={from => updateDate(i, { from })}
+                          />
+                          {date.isRange && <span>through</span>}
+                          {date.isRange && (
+                            <DateInput
+                              label={`${label} last date`}
+                              value={date.to}
+                              min={date.from}
+                              invalid={!!errorOn('to', i)}
+                              onChange={to => updateDate(i, { to })}
+                            />
+                          )}
+                          {holiday.dates.length + holiday.rules.length > 1 && (
+                            <button
+                              type="button"
+                              className="oh-icon-btn"
+                              aria-label={`Remove ${label}`}
+                              onClick={() => update({
+                                dates: holiday.dates.filter((_, j) => j !== i),
+                              })}
+                            >
+                              <TrashIcon />
+                            </button>
+                          )}
+                        </div>
+                        {dateError && (
+                          <span className="oh-field-error"><strong>! {dateError}</strong></span>
+                        )}
+                      </div>
+                    );
+                  })}
+                  {holiday.yearly && holiday.rules.map((rule, i) => (
+                    <RuleRow
+                      // eslint-disable-next-line react/no-array-index-key
+                      key={`rule-${i}`}
+                      rule={rule}
+                      index={i}
+                      onChange={changes => updateRule(i, changes)}
+                      onRemove={() => update({ rules: holiday.rules.filter((_, j) => j !== i) })}
+                    />
+                  ))}
+                  {errorOn('dates') && (
+                    <span className="oh-field-error"><strong>! {errorOn('dates')}</strong></span>
                   )}
-                  {draft.on === 'days' && (
-                    <span id={`${id}-days`} className={dayError ? 'oh-field-error' : 'oh-help'}>
-                      {dayError
-                        ? <strong>! {dayError}</strong>
-                        : `Separate dates with commas${isYearly ? '' : '. -1 is the last day'}.`}
-                    </span>
-                  )}
-                  {draft.on === 'weekday' && (
-                    <div className="oh-inline">
-                      <span>The</span>
-                      <select
-                        className="oh-input"
-                        aria-label="Which week"
-                        value={draft.weeks[0]}
-                        onChange={e => update({ weeks: [e.target.value] })}
+                  <div className="oh-inline">
+                    <button type="button" className="oh-link" onClick={() => addDate(false)}>
+                      + Add a date
+                    </button>
+                    <button type="button" className="oh-link" onClick={() => addDate(true)}>
+                      + Add a range
+                    </button>
+                    {holiday.yearly && (
+                      <button
+                        type="button"
+                        className="oh-link"
+                        onClick={() => update({ rules: [...holiday.rules, newRule()] })}
                       >
-                        {WEEK_OPTIONS.map(option => (
-                          <option key={option.value} value={option.value}>{option.label}</option>
-                        ))}
-                      </select>
-                      <select
-                        className="oh-input"
-                        aria-label="Weekday"
-                        value={draft.day}
-                        onChange={e => update({ day: e.target.value })}
-                      >
-                        {DAYS.map(day => <option key={day} value={day}>{day}</option>)}
-                      </select>
-                      {isYearly ? (
-                        <span className="oh-inline">
-                          <span>of</span>
-                          <MonthSelect value={draft.month} onChange={month => update({ month })} />
-                        </span>
-                      ) : <span>of every month</span>}
-                    </div>
-                  )}
-                  {draft.on === 'month' && (
-                    <div className="oh-inline">
-                      <span>All of</span>
-                      <MonthSelect value={draft.month} onChange={month => update({ month })} />
-                    </div>
-                  )}
+                        + Add a holiday that moves, like Thanksgiving
+                      </button>
+                    )}
+                  </div>
                 </div>
-              )}
+              </div>
+
+              <span className={`oh-label${holiday.closed ? '' : ' is-disabled'}`}>
+                Repeats every year
+              </span>
+              <div className="oh-dialog-value">
+                <div className="oh-inline">
+                  <Switch
+                    checked={holiday.yearly}
+                    label="Repeats every year"
+                    disabled={!holiday.closed}
+                    describedBy={`${id}-yearly-help`}
+                    onChange={yearly => update({ yearly })}
+                  />
+                  <span id={`${id}-yearly-help`} className="oh-help">
+                    {holiday.closed
+                      ? 'Closed on these dates every year, so nobody has to add them again.'
+                      : 'Only closures can repeat every year. For different hours, add the '
+                        + 'dates for each year.'}
+                  </span>
+                </div>
+              </div>
 
               <label htmlFor={`${id}-name`} className="oh-label">
-                Name <span className="oh-optional">(optional)</span>
+                3. Note <span className="oh-optional">(optional)</span>
               </label>
               <input
                 id={`${id}-name`}
                 className="oh-input oh-dialog-name"
-                placeholder="e.g. Thanksgiving"
-                value={name}
-                onChange={e => setName(e.target.value)}
+                placeholder="e.g. Closed for Christmas and New Year"
+                value={holiday.description}
+                onChange={e => update({ description: e.target.value })}
               />
             </div>
-
-            {!isOnce && (
-              <div className="oh-more">
-                <span className="oh-label">More options</span>
-                <div className="oh-two">
-                  <label htmlFor={`${id}-from`} className="oh-note">
-                    Starting
-                    <input
-                      id={`${id}-from`}
-                      type="date"
-                      className="oh-input"
-                      value={draft.validFrom}
-                      onChange={e => update({ validFrom: e.target.value })}
-                    />
-                  </label>
-                  <label htmlFor={`${id}-to`} className="oh-note">
-                    Through
-                    <input
-                      id={`${id}-to`}
-                      type="date"
-                      className="oh-input"
-                      aria-invalid={!!closureDateError}
-                      aria-describedby={closureDateError ? `${id}-to-error` : undefined}
-                      value={draft.validTo}
-                      onChange={e => update({ validTo: e.target.value })}
-                    />
-                  </label>
-                </div>
-                {closureDateError && (
-                  <span id={`${id}-to-error`} className="oh-field-error">
-                    <strong>! {closureDateError}</strong>
-                  </span>
-                )}
-                <span className="oh-help">
-                  “Open anyway” dates: when this closure doesn’t apply.
-                </span>
-                <div className="oh-chips">
-                  {draft.exdates.map(date => (
-                    <span key={date} className="oh-skip-pill">
-                      {moment(date).format('MMM D, YYYY')}
-                      <button
-                        type="button"
-                        aria-label={`Remove open anyway date ${moment(date).format('MMM D, YYYY')}`}
-                        onClick={() => update({ exdates: draft.exdates.filter(d => d !== date) })}
-                      >
-                        ✕
-                      </button>
-                    </span>
-                  ))}
-                  <DateAction
-                    label="+ Add a date"
-                    action="Add"
-                    isDisabled={date => draft.exdates.includes(date)}
-                    onSubmit={date => update({ exdates: [...draft.exdates, date].sort() })}
-                  />
-                </div>
-              </div>
-            )}
           </div>
 
-          <div className={`oh-preview${isSpecialHours ? ' is-special' : ''}`} aria-live="polite">
+          <div className={`oh-preview${holiday.closed ? '' : ' is-special'}`} aria-live="polite">
             <span className="oh-th">Preview</span>
-            {hasError && (
+            {error && (
               <span className="oh-preview-note">Finish the details to see when this applies.</span>
             )}
-            {!hasError && isOnce && (
+            {!error && (
               <>
                 <span className="oh-preview-rule">
-                  {special.closed ? '✕' : '★'} {describeSpecialTimes(special)}
-                </span>
-                <div className="oh-preview-dates">
-                  <span className="oh-label">When</span>
-                  <span>{describeSpecialDates(special)}</span>
-                </div>
-                <span className="oh-preview-note">Replaces everything else on those dates.</span>
-              </>
-            )}
-            {!hasError && !isOnce && (
-              <>
-                <span className="oh-preview-rule">
-                  ✕ Closed {lowerFirst(describeClosureRule(draft))}.
+                  {describeHolidayTimes(toSave)}
+                  {toSave.description ? ` · ${toSave.description}` : ''}
                 </span>
                 <div className="oh-preview-dates">
                   <span className="oh-label">
-                    {nextDates.length ? nextLabel : 'No upcoming dates'}
+                    {holiday.yearly ? 'Next dates' : 'Dates'}
                   </span>
-                  {nextDates.map(date => <span key={date}>{formatNext(date)}</span>)}
+                  {runs.length
+                    ? runs.map(run => <span key={run.from}>{formatRun(run)}</span>)
+                    : <span>No dates from today on</span>}
                 </div>
-                <span className="oh-preview-note">Replaces the regular hours on those days.</span>
+                <span className="oh-preview-note">
+                  Replaces the regular hours on these dates.
+                </span>
               </>
             )}
           </div>
@@ -430,7 +367,7 @@ function ExceptionDialog({
         <div className="oh-dialog-foot">
           <span className="oh-flex" />
           <button type="button" className="oh-btn" onClick={onCancel}>Cancel</button>
-          <button type="submit" className="oh-btn oh-primary oh-wide" disabled={hasError}>
+          <button type="submit" className="oh-btn oh-primary oh-wide" disabled={!!error}>
             {isNew ? addLabel : 'Save changes'}
           </button>
         </div>
@@ -439,14 +376,46 @@ function ExceptionDialog({
   );
 }
 
+function DateInput({
+  label, value, min, invalid, focusOnMount, onChange,
+}) {
+  const ref = useRef(null);
+  React.useEffect(() => {
+    if (focusOnMount && ref.current) ref.current.focus();
+  }, [focusOnMount]);
+  return (
+    <input
+      ref={ref}
+      type="date"
+      className="oh-input"
+      aria-label={label}
+      aria-invalid={invalid}
+      min={min || undefined}
+      max="9999-12-31"
+      value={value}
+      onChange={e => onChange(e.target.value)}
+    />
+  );
+}
+
+DateInput.propTypes = {
+  label: PropTypes.string.isRequired,
+  value: PropTypes.string.isRequired,
+  min: PropTypes.string,
+  invalid: PropTypes.bool,
+  focusOnMount: PropTypes.bool,
+  onChange: PropTypes.func.isRequired,
+};
+
+DateInput.defaultProps = { min: '', invalid: false, focusOnMount: false };
+
 ExceptionDialog.propTypes = {
-  kind: PropTypes.oneOf(['closure', 'special']).isRequired,
-  // The closure or special hours to start from.
+  // The holiday to start from (holidays.js).
   value: PropTypes.shape({ description: PropTypes.string }).isRequired,
   isNew: PropTypes.bool.isRequired,
   // YYYY-MM-DD
   today: PropTypes.string.isRequired,
-  // ({ kind, value })
+  // (holiday)
   onSave: PropTypes.func.isRequired,
   onCancel: PropTypes.func.isRequired,
 };

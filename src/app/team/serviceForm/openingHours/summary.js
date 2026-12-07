@@ -2,10 +2,8 @@
 // formatter (yourpeerSchedule.js), and what YourPeer doesn't show yet.
 import { DAYS } from '../../../../Constants';
 import { describeOnYourPeer } from './yourpeerSchedule';
-import {
-  applySchedule, groupAtoms, getCardError, getClosureError, isSpecialHoursValid, describeCard,
-  describeClosure,
-} from './recurrence';
+import { applySchedule, groupAtoms, getCardError, describeCard } from './recurrence';
+import { isHolidayValid } from './holidays';
 
 // A saved row as the API returns it to YourPeer.
 const toYourPeerRow = row => ({
@@ -17,35 +15,30 @@ const toYourPeerRow = row => ({
   interval: row.interval || null,
   byday: row.byday || null,
   bymonthday: row.bymonthday || null,
+  bymonth: row.bymonth || null,
+  exdates: row.exdates || null,
   valid_from: row.validFrom || null,
   valid_to: row.validTo || null,
   description: row.description || null,
 });
 
-// Hours YourPeer can't show yet: days of the month, which it leaves out, and months or skipped
-// dates, which it ignores, showing the hours all year.
-const hasHiddenDetails = card => !!card.monthDays || card.months.length > 0 ||
-  card.exdates.length > 0;
-
 // { lines, note, notShown }: YourPeer's lines of hours, its note, and descriptions of what it
-// doesn't show yet. Only what can be saved counts, as in the summary before.
-export default function summarize(schedule) {
+// doesn't show yet: hours on days of the month, which it leaves out. Only what can be saved
+// counts, as in the summary before. `now` names the skipped dates from today on, as YourPeer
+// does.
+export default function summarize(schedule, now = new Date()) {
   const cards = groupAtoms(schedule.atoms).filter(card => !getCardError(card));
-  const closures = schedule.closures.filter(closure => !getClosureError(closure));
   const rows = applySchedule({
     atoms: cards.filter(card => !card.monthDays).flatMap(card => card.atoms),
-    specialHours: schedule.specialHours.filter(isSpecialHoursValid),
+    holidays: schedule.holidays.filter(isHolidayValid),
     note: schedule.note,
   });
-  const { text } = describeOnYourPeer(rows.map(toYourPeerRow));
+  const { text } = describeOnYourPeer(rows.map(toYourPeerRow), now);
   return {
     lines: text ? text.split('\n') : [],
     // Saved on every row of repeating hours, so YourPeer shows it below them, even hours on days
     // of the month that are left out of the lines.
     note: (cards.length && schedule.note.trim()) || null,
-    notShown: [
-      ...cards.filter(hasHiddenDetails).map(describeCard),
-      ...closures.map(describeClosure),
-    ],
+    notShown: cards.filter(card => !!card.monthDays).map(describeCard),
   };
 }

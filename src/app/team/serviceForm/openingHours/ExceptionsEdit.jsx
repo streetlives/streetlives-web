@@ -1,69 +1,68 @@
 import React, { useEffect, useState } from 'react';
 import PropTypes from 'prop-types';
 
+import { nyToday } from './recurrence';
 import {
-  newSpecialHours, describeClosure, describeClosureWhen, describeSpecialHours,
-  describeSpecialDates, describeSpecialTimes, getClosureError, getSpecialHoursError, nyToday,
-} from './recurrence';
+  newHoliday, newDate, describeHoliday, describeHolidayDates, describeHolidayTimes,
+  getHolidayError, holidayName,
+} from './holidays';
 import { TrashIcon } from './controls';
 import ExceptionDialog from './ExceptionDialog';
 
 // Holidays and exceptions, described, for view mode.
-export function ExceptionsView({ closures, specialHours }) {
+export function ExceptionsView({ holidays }) {
+  if (!holidays.length) return null;
   return (
-    <>
-      {!!closures.length && (
-        <div className="mb-3">
-          <div className="font-weight-bold">Closures that repeat</div>
-          {closures.map(closure => (
-            <div key={describeClosure(closure)}>{describeClosure(closure)}</div>
-          ))}
-        </div>
-      )}
-      {!!specialHours.length && (
-        <div className="mb-3">
-          <div className="font-weight-bold">Special hours</div>
-          {specialHours.map(entry => (
-            <div key={`${entry.validFrom}-${entry.description}`}>{describeSpecialHours(entry)}</div>
-          ))}
-        </div>
-      )}
-    </>
+    <div className="mb-3">
+      <div className="font-weight-bold">Holidays &amp; exceptions</div>
+      {holidays.map(holiday => (
+        <div key={describeHoliday(holiday)}>{describeHoliday(holiday)}</div>
+      ))}
+    </div>
   );
 }
 
 ExceptionsView.propTypes = {
-  closures: PropTypes.arrayOf(PropTypes.shape({})).isRequired,
-  specialHours: PropTypes.arrayOf(PropTypes.shape({})).isRequired,
+  holidays: PropTypes.arrayOf(PropTypes.shape({})).isRequired,
 };
 
 function ExceptionRow({
-  icon, iconClass, name, when, hours, error, onEdit, onRemove,
+  holiday, onEdit, onRemove,
 }) {
+  const name = holidayName(holiday);
+  const error = getHolidayError(holiday);
+  const closed = describeHolidayTimes(holiday) === 'Closed';
   return (
     <div className="oh-exception">
       <div className="oh-exception-row">
-        <span aria-hidden="true" className={`oh-exception-icon${iconClass}`}>{icon}</span>
+        <span aria-hidden="true" className={`oh-exception-icon${closed ? '' : ' is-special'}`} />
         <strong>{name}</strong>
-        <span>{error ? 'Needs fixing' : when}</span>
-        <span>{error ? '' : hours}</span>
+        <span>{error ? 'Needs fixing' : describeHolidayDates(holiday)}</span>
+        <span>{error ? '' : describeHolidayTimes(holiday)}</span>
         <div className="oh-exception-actions">
-          <button type="button" className="oh-link" aria-label={`Edit ${name}`} onClick={onEdit}>
-            Edit
-          </button>
+          {!holiday.legacy && (
+            <button type="button" className="oh-link" aria-label={`Edit ${name}`} onClick={onEdit}>
+              Edit
+            </button>
+          )}
           <button
             type="button"
-            className="oh-icon-btn"
+            className="oh-link oh-danger-link"
             aria-label={`Remove ${name}`}
             onClick={onRemove}
           >
-            <TrashIcon />
+            <TrashIcon /> Remove
           </button>
         </div>
       </div>
+      {holiday.legacy && (
+        <div className="oh-help oh-exception-note">
+          Made with the old form, which had more options. Remove it and add it again to change it.
+        </div>
+      )}
       {error && (
         <div className="oh-row-error oh-error" role="alert" tabIndex={-1}>
-          <span className="oh-flex"><strong>!</strong> {error}</span>
+          <span className="oh-flex"><strong>!</strong> {error.message}</span>
         </div>
       )}
     </div>
@@ -71,65 +70,54 @@ function ExceptionRow({
 }
 
 ExceptionRow.propTypes = {
-  icon: PropTypes.string.isRequired,
-  iconClass: PropTypes.string,
-  name: PropTypes.string.isRequired,
-  when: PropTypes.string.isRequired,
-  hours: PropTypes.string.isRequired,
-  error: PropTypes.string,
+  holiday: PropTypes.shape({ description: PropTypes.string }).isRequired,
   onEdit: PropTypes.func.isRequired,
   onRemove: PropTypes.func.isRequired,
 };
 
-ExceptionRow.defaultProps = { iconClass: '', error: null };
-
 const without = (list, index) => list.filter((_, i) => i !== index);
 
-// The days that don't follow the regular hours, in one list: closures that come back every
-// year or month, so nobody has to enter Christmas again next year, and special hours on
-// particular dates, which replace everything else on them. They're added and edited in a dialog.
+// The days that don't follow the regular hours, in one list: dates the service is closed or
+// keeps different hours, each with one note. Closures can repeat every year, so nobody has to
+// enter Christmas again next year. They're added and edited in a dialog.
 function ExceptionsEdit({
-  closures, specialHours, onChange, requestedDate, onRequestHandled,
+  holidays, onChange, request, onRequestHandled,
 }) {
-  // What the dialog has open: 'closure' or 'special', the item, its index (-1 for a new one),
-  // and where focus goes back to.
+  // What the dialog has open: the holiday, its index (-1 for a new one), and where focus goes
+  // back to.
   const [editing, setEditing] = useState(null);
 
+  // The calendar can ask for a holiday to be edited ({ index }) or for different hours on a
+  // date ({ date }).
   useEffect(() => {
-    if (!requestedDate) return;
-    setEditing({
-      kind: 'special',
-      value: newSpecialHours({
-        validFrom: requestedDate,
-        closed: false,
-        hours: [{ opensAt: '09:00', closesAt: '17:00' }],
-      }),
-      index: -1,
-      opener: document.activeElement,
-    });
+    if (!request) return;
+    const opener = document.activeElement;
+    if (request.index !== undefined && holidays[request.index]) {
+      setEditing({ value: holidays[request.index], index: request.index, opener });
+    } else if (request.date) {
+      setEditing({
+        value: newHoliday({
+          closed: false,
+          hours: [{ opensAt: '09:00', closesAt: '17:00' }],
+          dates: [newDate({ from: request.date })],
+        }),
+        index: -1,
+        opener,
+      });
+    }
     onRequestHandled();
-  }, [requestedDate, onRequestHandled]);
+  }, [request, holidays, onRequestHandled]);
 
-  const open = (kind, value, index, e) => setEditing({
-    kind, value, index, opener: e.currentTarget,
-  });
+  const open = (value, index, e) => setEditing({ value, index, opener: e.currentTarget });
   const close = () => {
     const { opener } = editing;
     setEditing(null);
     if (opener && opener.isConnected) opener.focus();
   };
-  // An edit can turn a closure into special hours, or the other way round.
-  const save = ({ kind, value }) => {
-    const lists = {
-      closure: editing.kind === 'closure' && editing.index >= 0
-        ? without(closures, editing.index) : closures,
-      special: editing.kind === 'special' && editing.index >= 0
-        ? without(specialHours, editing.index) : specialHours,
-    };
-    const at = kind === editing.kind && editing.index >= 0
-      ? editing.index : lists[kind].length;
-    lists[kind] = [...lists[kind].slice(0, at), value, ...lists[kind].slice(at)];
-    onChange({ closures: lists.closure, specialHours: lists.special });
+  const save = (holiday) => {
+    onChange(editing.index >= 0
+      ? holidays.map((other, i) => (i === editing.index ? holiday : other))
+      : [...holidays, holiday]);
     close();
   };
 
@@ -137,56 +125,30 @@ function ExceptionsEdit({
     <section className="oh-section" aria-labelledby="oh-exceptions">
       <div className="oh-section-head">
         <h2 id="oh-exceptions">Holidays &amp; exceptions</h2>
-        <button
-          type="button"
-          className="oh-btn"
-          onClick={e => open('special', newSpecialHours(), -1, e)}
-        >
+        <button type="button" className="oh-btn" onClick={e => open(newHoliday(), -1, e)}>
           + Add holiday or exception
         </button>
       </div>
       <p className="oh-help">
-        Days this service is closed or keeps different hours. These replace the regular hours.
+        Dates this service is closed or keeps different hours. These replace the regular hours.
       </p>
 
-      {!!(closures.length + specialHours.length) && (
+      {!!holidays.length && (
         <div className="oh-table">
-          {closures.map((closure, i) => (
+          {holidays.map((holiday, i) => (
             <ExceptionRow
               // eslint-disable-next-line react/no-array-index-key
-              key={`closure-${i}`}
-              icon="✕"
-              name={closure.description || 'Closure'}
-              when={describeClosureWhen(closure)}
-              hours="Closed"
-              error={getClosureError(closure)}
-              onEdit={e => open('closure', closure, i, e)}
-              onRemove={() => onChange({ closures: without(closures, i) })}
+              key={i}
+              holiday={holiday}
+              onEdit={e => open(holiday, i, e)}
+              onRemove={() => onChange(without(holidays, i))}
             />
           ))}
-          {specialHours.map((entry, i) => {
-            const error = getSpecialHoursError(entry);
-            return (
-              <ExceptionRow
-                // eslint-disable-next-line react/no-array-index-key
-                key={`special-${i}`}
-                icon="★"
-                iconClass=" is-special"
-                name={entry.description || 'Special hours'}
-                when={entry.validFrom ? describeSpecialDates(entry) : ''}
-                hours={describeSpecialTimes(entry)}
-                error={error && error.message}
-                onEdit={e => open('special', entry, i, e)}
-                onRemove={() => onChange({ specialHours: without(specialHours, i) })}
-              />
-            );
-          })}
         </div>
       )}
 
       {editing && (
         <ExceptionDialog
-          kind={editing.kind}
           value={editing.value}
           isNew={editing.index < 0}
           today={nyToday()}
@@ -199,15 +161,14 @@ function ExceptionsEdit({
 }
 
 ExceptionsEdit.propTypes = {
-  closures: PropTypes.arrayOf(PropTypes.shape({})).isRequired,
-  specialHours: PropTypes.arrayOf(PropTypes.shape({})).isRequired,
-  // ({ closures, specialHours }), with the ones that changed.
+  holidays: PropTypes.arrayOf(PropTypes.shape({})).isRequired,
+  // (holidays)
   onChange: PropTypes.func.isRequired,
-  // YYYY-MM-DD: a date to open the dialog on, for special hours.
-  requestedDate: PropTypes.string,
+  // From the calendar: { index } of a holiday to edit, or { date } to add different hours on.
+  request: PropTypes.shape({ index: PropTypes.number, date: PropTypes.string }),
   onRequestHandled: PropTypes.func,
 };
 
-ExceptionsEdit.defaultProps = { requestedDate: null, onRequestHandled: () => {} };
+ExceptionsEdit.defaultProps = { request: null, onRequestHandled: () => {} };
 
 export default ExceptionsEdit;

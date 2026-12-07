@@ -4,8 +4,9 @@ import ServiceOpeningHoursEdit from './ServiceOpeningHoursEdit';
 import PatternDrawer from './PatternDrawer';
 import { DAYS } from '../../../../Constants';
 import {
-  groupAtoms, describeCard, updateCard, updateRange, newClosure, cardOnDay,
+  groupAtoms, describeCard, updateCard, updateRange, cardOnDay,
 } from './recurrence';
+import { newHoliday, newDate } from './holidays';
 
 const CODES = ['MO', 'TU', 'WE', 'TH', 'FR', 'SA', 'SU'];
 const allDayEveryDay = byday => DAYS.map((weekday, i) => ({
@@ -50,10 +51,10 @@ describe('ServiceOpeningHoursEdit', () => {
     const wrapper = render([...allDayEveryDay(), christmas], true);
 
     expect(wrapper.state('active')).toBe(0);
-    expect(wrapper.state('schedule').specialHours).toHaveLength(1);
+    expect(wrapper.state('schedule').holidays).toHaveLength(1);
   });
 
-  it('shows a service with only special hours or closures as not 24/7', () => {
+  it('shows a service with only holidays as not 24/7', () => {
     const closure = {
       closed: true, freq: 'YEARLY', bymonth: '12', bymonthday: '25',
     };
@@ -61,7 +62,7 @@ describe('ServiceOpeningHoursEdit', () => {
     expect(render([{ closed: true }], true).state('active')).toBe(2);
   });
 
-  it('keeps hours that change on a date, and saves a skipped date and a repeating closure', () => {
+  it('keeps hours that change on a date, and saves a skipped date and a yearly holiday', () => {
     const updateValue = jest.fn();
     const wrapper = render([
       { ...saturday, validTo: '2036-11-30' },
@@ -71,7 +72,9 @@ describe('ServiceOpeningHoursEdit', () => {
     ], false, updateValue);
 
     wrapper.instance().onSkipCardDate(cardsOf(wrapper)[0], 'skip', '2036-11-14');
-    wrapper.instance().onScheduleChange('closures', [newClosure({ description: 'Christmas' })]);
+    wrapper.instance().onHolidays([newHoliday({
+      description: 'Christmas', yearly: true, dates: [newDate({ from: '2036-12-25' })],
+    })]);
     wrapper.instance().updateValue();
 
     expect(updateValue.mock.calls[0][0]).toEqual([
@@ -111,14 +114,15 @@ describe('ServiceOpeningHoursEdit', () => {
     expect(cardsOf(wrapper)[0].exdates).toEqual(['2026-11-14']);
   });
 
-  it('skips one year of a closure that repeats', () => {
-    const wrapper = render([saturday], false);
-    wrapper.instance().onScheduleChange('closures', [newClosure()]);
+  it('does not save a holiday that is missing its dates', () => {
+    const updateValue = jest.fn();
+    const wrapper = render([saturday], false, updateValue);
 
-    wrapper.instance().onSkipClosure(0, '2026-12-25', false);
-    expect(wrapper.state('schedule').closures[0].exdates).toEqual(['2026-12-25']);
-    wrapper.instance().onSkipClosure(0, '2026-12-25', true);
-    expect(wrapper.state('schedule').closures[0].exdates).toEqual([]);
+    wrapper.instance().onHolidays([newHoliday()]);
+    expect(wrapper.instance().isValid()).toBe(false);
+    expect(wrapper.instance().countProblems()).toBe(1);
+    wrapper.instance().onHolidays([newHoliday({ dates: [newDate({ from: '2026-12-24' })] })]);
+    expect(wrapper.instance().isValid()).toBe(true);
   });
 
   it('does not save while a card is missing what it needs', () => {
@@ -273,11 +277,20 @@ describe('ServiceOpeningHoursEdit', () => {
       .toEqual(['Bring ID', 'Bring ID']);
   });
 
-  it('asks for special hours on a date from the calendar, adding nothing yet', () => {
+  it('asks for different hours on a date from the calendar, adding nothing yet', () => {
     const wrapper = render([saturday], false);
 
     wrapper.instance().onAddSpecialHours('2026-12-24');
-    expect(wrapper.state('exceptionDate')).toBe('2026-12-24');
-    expect(wrapper.state('schedule').specialHours).toEqual([]);
+    expect(wrapper.state('exceptionRequest')).toEqual({ date: '2026-12-24' });
+    expect(wrapper.state('schedule').holidays).toEqual([]);
+  });
+
+  it('asks for a holiday picked in the calendar to be edited', () => {
+    const wrapper = render([saturday], false);
+
+    wrapper.instance().onEditHoliday(2);
+    expect(wrapper.state('exceptionRequest')).toEqual({ index: 2 });
+    wrapper.instance().onExceptionRequestHandled();
+    expect(wrapper.state('exceptionRequest')).toBeNull();
   });
 });
