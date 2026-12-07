@@ -13,6 +13,7 @@ COMMIT=$(git -C "$YOURPEER" describe --always --dirty --exclude='*')
   echo "// Don't edit it by hand: change YourPeer's formatter, then run the script again."
   "$YOURPEER/node_modules/.bin/esbuild" "$HERE/entry.ts" --bundle --format=esm --target=es2017 \
     --alias:yourpeer-schedule-format="$YOURPEER/src/components/schedule-format.ts" \
+    --alias:yourpeer-schedule-rules="$YOURPEER/src/components/schedule-rules.ts" \
     --log-level=warning
 } > "$OUT"
 echo "Wrote $OUT"

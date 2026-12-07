@@ -8,18 +8,19 @@
 //   cards: days that repeat the same way with the same time ranges share a card, so Mon–Fri
 //   9AM–1PM and 2PM–5PM is one card, a day whose ranges differ gets its own, and it joins again
 //   once they match.
-// - closures that repeat: "every December 25", "every 4th Thursday of November", "all of
-//   August", "the last Friday of every month". Saved as closed rows with freq.
-// - special hours: dated one-offs ("Christmas Day 2026: 10AM to 2PM") that replace everything
-//   else on their dates.
+// - holidays & exceptions (holidays.js): dates the service is closed or keeps different hours,
+//   for those dates only or, when closed, every year. They replace everything else on their
+//   dates.
 // Repeating hours have one note for the whole schedule, saved on each of their rows. Dates that
 // have passed drop out when a schedule is read, so they don't pile up.
 import moment from 'moment';
 import { DAYS } from '../../../../Constants';
 import {
-  isSeries, isOneOff, isRecurringClosure, addDays, findConflicts, occursOn, closesOn,
-  MINUTES_PER_DAY,
+  isSeries, isOneOff, isRecurringClosure, addDays, findConflicts, occursOn, MINUTES_PER_DAY,
 } from './scheduleRules';
+import {
+  readHolidays, holidayRows, describeHoliday, getHolidayError, isHolidayValid, holidayName,
+} from './holidays';
 
 const BYDAY_CODES = ['MO', 'TU', 'WE', 'TH', 'FR', 'SA', 'SU'];
 
@@ -34,7 +35,6 @@ export const WEEK_OPTIONS = [
 const WEEK_ORDER = WEEK_OPTIONS.map(({ value }) => value);
 
 export const MONTHS = moment.months();
-const ALL_MONTH_DAYS = Array.from({ length: 31 }, (_, i) => i + 1).join(',');
 
 // Today in New York, as YYYY-MM-DD.
 export const nyToday = () =>
@@ -75,34 +75,7 @@ export const newAtom = (changes = {}) => ({
   ...changes,
 });
 
-export const newClosure = (changes = {}) => ({
-  description: '',
-  freq: 'YEARLY',
-  // YEARLY only: the month it falls in.
-  month: '12',
-  // 'days' of the month (monthDays), the Nth 'weekday' (weeks + day), or the whole 'month'.
-  on: 'days',
-  monthDays: '25',
-  weeks: ['4'],
-  day: 'Thursday',
-  validFrom: '',
-  validTo: '',
-  exdates: [],
-  ...changes,
-});
-
-export const newSpecialHours = (changes = {}) => ({
-  validFrom: '',
-  validTo: '',
-  closed: true,
-  hours: [],
-  description: '',
-  ...changes,
-});
-
-export const EMPTY_SCHEDULE = {
-  atoms: [], closures: [], specialHours: [], note: '',
-};
+export const EMPTY_SCHEDULE = { atoms: [], holidays: [], note: '' };
 
 // An editor row (camelCase, weekday as a day name) as the API row scheduleRules.js reads.
 export const toApiRow = row => ({
@@ -174,59 +147,12 @@ function readAtoms(row, today) {
   return days.map(day => newAtom({ ...settings, day }));
 }
 
-function readClosure(row, today) {
-  const settings = {
-    description: row.description || '',
-    freq: row.freq === 'MONTHLY' ? 'MONTHLY' : 'YEARLY',
-    month: readMonths(row.bymonth)[0] || newClosure().month,
-    validFrom: row.validFrom || '',
-    validTo: row.validTo || '',
-    exdates: [...(row.exdates || [])].filter(date => date >= today).sort(),
-  };
-  if (row.byday) {
-    return newClosure({
-      ...settings,
-      on: 'weekday',
-      weeks: readWeeks(row.byday),
-      day: readBydayDays(row.byday)[0],
-    });
-  }
-  if (row.bymonthday === ALL_MONTH_DAYS) return newClosure({ ...settings, on: 'month' });
-  return newClosure({ ...settings, on: 'days', monthDays: row.bymonthday || '' });
-}
-
-// Groups special-hours rows into entries: one row per time range, so a date open
-// 9AM to 12PM and 1PM to 5PM is two rows with the same dates and label. Older closures can be
-// limited to one weekday ("closed on Saturdays in December"); entries keep it as `weekday`.
-function readSpecialHours(rows) {
-  const entries = [];
-  rows.forEach((row) => {
-    const validTo = row.validTo && row.validTo !== row.validFrom ? row.validTo : '';
-    const description = row.description || '';
-    const closed = !!row.closed;
-    const weekday = closed && row.weekday ? row.weekday : '';
-    const existing = entries.find(entry => entry.validFrom === row.validFrom &&
-      entry.validTo === validTo && entry.description === description &&
-      entry.closed === closed && (entry.weekday || '') === weekday);
-    const hours = closed ? [] : [{ opensAt: row.opensAt, closesAt: row.closesAt }];
-    if (existing) {
-      existing.hours.push(...hours);
-    } else {
-      entries.push({
-        validFrom: row.validFrom, validTo, closed, hours, description, ...(weekday && { weekday }),
-      });
-    }
-  });
-  entries.forEach(entry => entry.hours.sort(byOpening));
-  return entries;
-}
-
 // The last date a row covers, or '' while it keeps repeating. Special hours without an end
 // date are for their start date only, as in coversDate.
 const lastDate = row => row.validTo || (isSpecialHours(row) ? row.validFrom : '');
 
 // Reads the schedule out of the rows the API returned, leaving out what ended before `today`
-// (YYYY-MM-DD): repeating hours and closures that stopped, special hours, and skipped dates.
+// (YYYY-MM-DD): repeating hours and closures that stopped, dates that passed, and skipped dates.
 export function readSchedule(rows, today = nyToday()) {
   const current = rows.filter(row => !lastDate(row) || lastDate(row) >= today);
   const series = current.filter(row => isSeries(toApiRow(row)));
@@ -234,9 +160,10 @@ export function readSchedule(rows, today = nyToday()) {
     // eslint-disable-next-line no-use-before-define
     note: readNote(series),
     atoms: dedupe(joinSplitOvernight(series.flatMap(row => readAtoms(row, today)))),
-    closures: current.filter(row => isRecurringClosure(toApiRow(row)))
-      .map(row => readClosure(row, today)),
-    specialHours: readSpecialHours(current.filter(isSpecialHours)),
+    holidays: readHolidays(
+      current.filter(row => isSpecialHours(row) || isRecurringClosure(toApiRow(row))),
+      today,
+    ),
   };
 }
 
@@ -412,24 +339,6 @@ export function mergeCardRanges(atoms, card) {
   return replaceCard(atoms, card, cardAtoms(card, card.days, merged));
 }
 
-function closureRow(closure) {
-  const row = {
-    closed: true,
-    freq: closure.freq,
-    description: closure.description || null,
-    validFrom: closure.validFrom || null,
-    validTo: closure.validTo || null,
-    exdates: closure.exdates.length ? [...closure.exdates].sort() : null,
-  };
-  if (closure.freq === 'YEARLY') row.bymonth = closure.month;
-  if (closure.on === 'weekday') {
-    row.byday = sortWeeks(closure.weeks).map(week => `${week}${codeOf(closure.day)}`).join(',');
-  } else {
-    row.bymonthday = closure.on === 'month' ? ALL_MONTH_DAYS : closure.monthDays;
-  }
-  return row;
-}
-
 const withoutEmpty = row => Object.keys(row).reduce((kept, key) => (
   row[key] == null ? kept : { ...kept, [key]: row[key] }
 ), {});
@@ -455,29 +364,12 @@ function atomRow(atom, note = '') {
   });
 }
 
-function specialRows(entry) {
-  const dates = {
-    validFrom: entry.validFrom,
-    validTo: entry.validTo || entry.validFrom,
-    description: entry.description || null,
-  };
-  if (entry.closed) {
-    return [{ closed: true, ...dates, ...(entry.weekday && { weekday: entry.weekday }) }];
-  }
-  return entry.hours.map(({ opensAt, closesAt }) => ({
-    closed: false, opensAt, closesAt, ...dates,
-  }));
-}
-
-// The rows to save: one per atom, closure and special-hours time range. The schedule's note goes
-// on each atom's row.
-export function applySchedule({
-  atoms, closures = [], specialHours = [], note = '',
-}) {
+// The rows to save: one per atom, and the holidays' rows. The schedule's note goes on each
+// atom's row.
+export function applySchedule({ atoms, holidays = [], note = '' }) {
   return [
     ...groupAtoms(atoms).flatMap(card => card.atoms.map(atom => atomRow(atom, note))),
-    ...closures.map(closure => withoutEmpty(closureRow(closure))),
-    ...specialHours.flatMap(specialRows),
+    ...holidays.flatMap(holidayRows),
   ];
 }
 
@@ -630,60 +522,6 @@ export function describeCard(card) {
     .filter(Boolean).join('. ');
 }
 
-// "Every December 25", "Every 4th Thursday of November", "All of August, every year", "The
-// last Friday of every month".
-export function describeClosureRule(closure) {
-  const month = closure.freq === 'YEARLY' ? MONTHS[Number(closure.month) - 1] : null;
-  let text;
-  if (closure.on === 'month') {
-    text = `All of ${month}, every year`;
-  } else if (closure.on === 'weekday') {
-    const weeks = joinWithAnd(sortWeeks(closure.weeks)
-      .map(week => WEEK_OPTIONS.find(o => o.value === week).label.toLowerCase()));
-    text = month
-      ? `Every ${weeks} ${closure.day} of ${month}`
-      : `The ${weeks} ${closure.day} of every month`;
-  } else {
-    text = month
-      ? `Every ${month} ${closure.monthDays.split(',').join(', ')}`
-      : `The ${describeMonthDays(closure.monthDays)} of every month`;
-  }
-  return text;
-}
-
-// When a closure falls, without its name: "Every December 25. From Dec 1, 2026. Skips Dec 25".
-export const describeClosureWhen = closure => [
-  describeClosureRule(closure), describeDates(closure), describeSkips(closure.exdates),
-].filter(Boolean).join('. ');
-
-export function describeClosure(closure) {
-  const label = closure.description ? ` (${closure.description})` : '';
-  return [
-    `${describeClosureRule(closure)}${label}`,
-    describeDates(closure),
-    describeSkips(closure.exdates),
-  ].filter(Boolean).join('. ');
-}
-
-// "Dec 25, 2026", "Dec 24 through Dec 26, 2026".
-export const describeSpecialDates = entry => (entry.validTo && entry.validTo !== entry.validFrom
-  ? `${formatDate(entry.validFrom, false)} through ${formatDate(entry.validTo)}`
-  : formatDate(entry.validFrom));
-
-// "Closed", "Closed on Saturdays", "10AM to 2PM, 4PM to 6PM".
-export const describeSpecialTimes = entry => (entry.closed
-  ? `Closed${entry.weekday ? ` on ${entry.weekday}s` : ''}`
-  : entry.hours
-    .map(({ opensAt, closesAt }) => `${formatTime(opensAt)} to ${formatTime(closesAt)}`)
-    .join(', '));
-
-// "Dec 25, 2026 (Christmas Day): Closed", "Dec 24 through Dec 26, 2026: 10AM to 2PM, 4PM to 6PM",
-// "Dec 1 – Dec 31, 2026: Closed on Saturdays".
-export function describeSpecialHours(entry) {
-  const label = entry.description ? ` (${entry.description})` : '';
-  return `${describeSpecialDates(entry)}${label}: ${describeSpecialTimes(entry)}`;
-}
-
 // Days of the month such as "1,15": 1 to 31, or -1 (the last day) to -31 from the end.
 const isValidMonthDays = monthDays => /^-?\d{1,2}(,-?\d{1,2})*$/.test(monthDays) &&
   monthDays.split(',').map(Number).every(day => day !== 0 && Math.abs(day) <= 31);
@@ -735,35 +573,7 @@ export function getCardErrors(card) {
 // The first thing to fix on a card, or null.
 export const getCardError = card => getCardErrors(card)[0] || null;
 
-export function getClosureError(closure) {
-  if (closure.on === 'weekday' && !closure.weeks.length) return 'Pick which week of the month';
-  if (closure.on === 'days' && !isValidMonthDays(closure.monthDays)) {
-    return 'Days of the month look like 25 or 24,25 or -1 for the last day';
-  }
-  if (closure.validFrom && closure.validTo && closure.validTo < closure.validFrom) {
-    return 'The end date is before the start date';
-  }
-  return null;
-}
-
-// Why special hours can't be saved yet: { field, message } or null. `field` is what to fix:
-// 'validFrom', 'validTo' or 'hours'.
-export function getSpecialHoursError(entry) {
-  if (!entry.validFrom) return { field: 'validFrom', message: 'Please pick a date' };
-  if (entry.validTo && entry.validTo < entry.validFrom) {
-    return { field: 'validTo', message: 'The end date is before the start date' };
-  }
-  const filledIn = entry.hours.length > 0 &&
-    entry.hours.every(({ opensAt, closesAt }) => !!opensAt && !!closesAt);
-  if (!entry.closed && !filledIn) {
-    return { field: 'hours', message: 'Please enter From & To hours' };
-  }
-  return null;
-}
-
-export const isSpecialHoursValid = entry => !getSpecialHoursError(entry);
-
-// Clashes between time ranges and special hours in the year from `today`, in words: "Sat: 9AM
+// Clashes between time ranges and holidays in the year from `today`, in words: "Sat: 9AM
 // to 5PM and 1st Sat of every month: 4PM to 8PM overlap on Nov 7, 2026 (and 11 more dates)".
 // While a card has an error of its own (such as two of its ranges overlapping) it shows that
 // instead, so this waits until the cards are fixed.
@@ -774,9 +584,10 @@ export function describeConflicts(schedule, today = nyToday()) {
     ...cards.flatMap(card => card.atoms.map(atom => ({
       ...atomRow(atom), source: card, label: `${describeRepeat(card)}: ${formatRange(atom)}`,
     }))),
-    ...(schedule.specialHours || []).flatMap(entry => specialRows(entry).map(row => ({
-      ...row, source: entry, label: describeSpecialHours(entry),
-    }))),
+    ...(schedule.holidays || []).filter(isHolidayValid).flatMap(holiday =>
+      holidayRows(holiday).map(row => ({
+        ...row, source: holiday, label: describeHoliday(holiday),
+      }))),
   ].map(toApiRow);
   return findConflicts(rows, today)
     .map(({
@@ -784,7 +595,9 @@ export function describeConflicts(schedule, today = nyToday()) {
     }) => {
       const more = count > 1 ? ` (and ${count - 1} more date${count > 2 ? 's' : ''})` : '';
       const when = `${formatDate(first)}${more}`;
-      if (type === 'closed-and-open') return `${when} is both closed and open in special hours`;
+      if (type === 'closed-and-open') {
+        return `${when} is both closed and open in holidays & exceptions`;
+      }
       return `${a.label} and ${b.label} ${type === 'touching' ? 'touch' : 'overlap'} on ${when}`;
     });
 }
@@ -792,18 +605,14 @@ export function describeConflicts(schedule, today = nyToday()) {
 const shortRange = ({ opensAt, closesAt }) => `${formatTime(opensAt)}–${formatTime(closesAt)}`;
 
 // The schedule in one line, for the summary above the editor: "Open Weekdays 9AM–5PM and 1st
-// and 3rd Sat of every month 10AM–2PM · Closed Thanksgiving · Special hours Nov 27".
-export function describeSchedule({ atoms, closures = [], specialHours = [] }) {
+// and 3rd Sat of every month 10AM–2PM · Holidays & exceptions: Thanksgiving, Christmas".
+export function describeSchedule({ atoms, holidays = [] }) {
   const open = groupAtoms(atoms).filter(card => !getCardError(card))
     .map(card => `${describeRepeat(card)} ${card.ranges.map(shortRange).join(', ')}`);
-  const closed = closures.filter(closure => !getClosureError(closure))
-    .map(closure => closure.description || describeClosure(closure));
-  const special = specialHours.filter(isSpecialHoursValid)
-    .map(entry => entry.description || formatDate(entry.validFrom, false));
+  const named = holidays.filter(holiday => !getHolidayError(holiday)).map(holidayName);
   return [
     open.length ? `Open ${joinWithAnd(open)}` : 'No regular hours',
-    closed.length ? `Closed ${joinWithAnd(closed)}` : '',
-    special.length ? `Special hours ${joinWithAnd(special)}` : '',
+    named.length ? `Holidays & exceptions: ${joinWithAnd(named)}` : '',
   ].filter(Boolean).join(' · ');
 }
 
@@ -815,23 +624,6 @@ export function upcomingDates(card, today = nyToday(), count = 4) {
     if (rows.some(row => occursOn(row, date))) {
       dates.push({ date, skipped: card.exdates.includes(date) });
     }
-  }
-  return dates;
-}
-
-// The next `count` dates a closure closes the service on, within eight years of `today` so that
-// a February 29 still has some. A closure of a whole month counts once per month.
-export function upcomingClosureDates(closure, today = nyToday(), count = 3) {
-  const row = toApiRow(withoutEmpty(closureRow(closure)));
-  const dates = [];
-  const seen = new Set();
-  for (let i = 0, date = today; i < 366 * 8 && dates.length < count; i += 1) {
-    const key = closure.on === 'month' ? date.slice(0, 7) : date;
-    if (!seen.has(key) && closesOn(row, date)) {
-      seen.add(key);
-      dates.push(date);
-    }
-    date = addDays(date, 1);
   }
   return dates;
 }

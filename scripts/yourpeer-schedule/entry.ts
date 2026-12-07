@@ -6,15 +6,14 @@ import {
   formatSchedule,
   getScheduleNote,
 } from "yourpeer-schedule-format";
+import { isOneOff, isRecurringClosure } from "yourpeer-schedule-rules";
 
 type Row = Parameters<typeof getScheduleNote>[0][number][number];
 
-// Special hours: dated rows that close the service or give it other hours on
-// those dates only (a closed row with dates, or any dated row with no weekday
-// or BYDAY).
-const isSpecialHours = (row: Row) =>
-  !!(row.valid_from || row.valid_to) &&
-  (row.closed || (row.weekday == null && !row.byday));
+// Special hours: rows that replace the regular hours on some dates. One-offs
+// close the service or give it other hours on their dates; recurring closures
+// close it whenever they recur.
+const isSpecialHours = (row: Row) => isOneOff(row) || isRecurringClosure(row);
 
 const BYDAY_WEEKDAYS: Record<string, number> = {
   MO: 1,
@@ -50,8 +49,12 @@ function withWeekdays(rows: Row[]): Row[] {
 }
 
 // The hours as YourPeer shows them, one line per part, and the note below them.
-// `rows` are API rows (opens_at, weekday 1-7, valid_from...).
-export function describeOnYourPeer(rows: Row[]): {
+// `rows` are API rows (opens_at, weekday 1-7, valid_from...). `now` names the
+// dates the hours skip from today on.
+export function describeOnYourPeer(
+  rows: Row[],
+  now: Date | null = null,
+): {
   text: string | null;
   note: string | null;
 } {
@@ -64,7 +67,17 @@ export function describeOnYourPeer(rows: Row[]): {
       schedule[row.weekday!] = [...(schedule[row.weekday!] || []), row];
     });
   return {
-    text: formatSchedule(schedule, all.filter(isSpecialHours)),
+    // Recurring closures keep their BYDAY whole: "1MO,3WE" is one closure.
+    text: formatSchedule(
+      schedule,
+      [
+        ...all.filter(isOneOff),
+        ...rows.filter(
+          (row) => isSupportedRecurrence(row) && isRecurringClosure(row),
+        ),
+      ],
+      now,
+    ),
     note: getScheduleNote(schedule),
   };
 }

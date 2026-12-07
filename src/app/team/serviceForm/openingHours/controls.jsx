@@ -3,6 +3,10 @@ import PropTypes from 'prop-types';
 
 export const ERROR_STYLE = { color: '#A02733', fontSize: '0.8em' };
 
+// The longest note for clients, about two lines on YourPeer: the schedule's note, shown below
+// the hours, and a holiday's, shown with its dates.
+export const NOTE_MAX_LENGTH = 120;
+
 let lastId = 0;
 // An id that stays the same for the life of a component, for aria-describedby and labels.
 export function useId(prefix) {
@@ -104,14 +108,18 @@ Segmented.propTypes = {
   onChange: PropTypes.func.isRequired,
 };
 
-export function Switch({ checked, label, onChange }) {
+export function Switch({
+  checked, label, onChange, disabled, describedBy,
+}) {
   return (
     <button
       type="button"
       role="switch"
       aria-checked={checked}
       aria-label={label}
+      aria-describedby={describedBy || undefined}
       className="oh-switch"
+      disabled={disabled}
       onClick={() => onChange(!checked)}
     >
       <span><span /></span>
@@ -123,7 +131,12 @@ Switch.propTypes = {
   checked: PropTypes.bool.isRequired,
   label: PropTypes.string.isRequired,
   onChange: PropTypes.func.isRequired,
+  disabled: PropTypes.bool,
+  // The id of the text that says what the switch does, or why it can't be turned on.
+  describedBy: PropTypes.string,
 };
+
+Switch.defaultProps = { disabled: false, describedBy: null };
 
 // A time picker. A time still being filled in is empty, so it can't be saved half done.
 // A one-shot request to focus a time input as it appears: call `focusNext(key)` just before
@@ -238,3 +251,53 @@ export function focusFirstProblem(container) {
   field.scrollIntoView({ block: 'center' });
   if (field.focus) field.focus();
 }
+
+// A note for clients, up to NOTE_MAX_LENGTH characters. A note saved before the limit can be
+// longer: it's kept, with a warning to shorten it.
+export function NoteInput({
+  id, value, onChange, placeholder, labelledBy, help, className,
+}) {
+  const { length } = value;
+  const tooLong = length > NOTE_MAX_LENGTH;
+  const text = tooLong
+    ? `! ${length - NOTE_MAX_LENGTH} characters over the ${NOTE_MAX_LENGTH} that fit in about `
+      + 'two lines on YourPeer. Please shorten it.'
+    : help;
+  return (
+    <>
+      <input
+        id={id}
+        className={`oh-input ${className}`}
+        aria-labelledby={labelledBy || undefined}
+        aria-describedby={text ? `${id}-help` : undefined}
+        aria-invalid={tooLong}
+        placeholder={placeholder}
+        maxLength={tooLong ? undefined : NOTE_MAX_LENGTH}
+        value={value}
+        onChange={e => onChange(e.target.value)}
+      />
+      {text && (
+        <span
+          id={`${id}-help`}
+          className={`oh-note-help${tooLong ? ' oh-field-error' : ' oh-help'}`}
+        >
+          {text}
+        </span>
+      )}
+    </>
+  );
+}
+
+NoteInput.propTypes = {
+  id: PropTypes.string.isRequired,
+  value: PropTypes.string.isRequired,
+  onChange: PropTypes.func.isRequired,
+  placeholder: PropTypes.string,
+  labelledBy: PropTypes.string,
+  help: PropTypes.string,
+  className: PropTypes.string,
+};
+
+NoteInput.defaultProps = {
+  placeholder: '', labelledBy: null, help: '', className: '',
+};
