@@ -9,7 +9,8 @@ import {
   describeHolidayTimes,
 } from './holidays';
 import {
-  Segmented, Switch, TimeInput, NextDayTag, TrashIcon, useId, useModal, useFocusNext,
+  Segmented, Switch, TimeInput, NextDayTag, TrashIcon, NoteInput, useId, useModal,
+  useFocusNext,
 } from './controls';
 
 const WHAT_HAPPENS = [
@@ -327,13 +328,15 @@ function ExceptionDialog({
               <label htmlFor={`${id}-name`} className="oh-label">
                 3. Note <span className="oh-optional">(optional)</span>
               </label>
-              <input
-                id={`${id}-name`}
-                className="oh-input oh-dialog-name"
-                placeholder="e.g. Closed for Christmas and New Year"
-                value={holiday.description}
-                onChange={e => update({ description: e.target.value })}
-              />
+              <div className="oh-dialog-value">
+                <NoteInput
+                  id={`${id}-name`}
+                  className="oh-dialog-name"
+                  placeholder="e.g. Closed for Christmas and New Year"
+                  value={holiday.description}
+                  onChange={description => update({ description })}
+                />
+              </div>
             </div>
           </div>
 

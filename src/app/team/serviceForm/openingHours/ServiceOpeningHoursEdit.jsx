@@ -11,7 +11,7 @@ import SchedulePreview from './SchedulePreview';
 import WeekTable from './WeekTable';
 import summarize from './summary';
 import PatternDrawer from './PatternDrawer';
-import { ERROR_STYLE, Segmented } from './controls';
+import { ERROR_STYLE, Segmented, NoteInput } from './controls';
 import {
   readSchedule, applySchedule, newAtom, groupAtoms, cardKey, addCard, skipCardDate,
   unskipCardDate, describeCard, getCardError, describeConflicts, fillWeek, nyToday, atomKey,
@@ -378,12 +378,18 @@ class ServiceOpeningHours extends Component {
       describeConflicts(schedule).length;
   }
 
-  // Repeating hours, described, for view mode.
+  // Repeating hours, described, with the note for clients below them, for view mode.
   renderSeries() {
-    const cards = groupAtoms(this.state.schedule.atoms);
+    const { atoms, note } = this.state.schedule;
+    const cards = groupAtoms(atoms);
     return (
       <div className="mb-3">
         {cards.map(card => <div key={cardKey(card)}>{describeCard(card)}</div>)}
+        {!!(cards.length && note.trim()) && (
+          <div className="mt-2">
+            <span className="font-weight-bold">Note for clients:</span> {note.trim()}
+          </div>
+        )}
       </div>
     );
   }
@@ -547,17 +553,15 @@ class ServiceOpeningHours extends Component {
             {showsCalendar && (active === IS_247_ACTIVE || cards.length > 0) && (
               <section className="oh-section" aria-labelledby="oh-note">
                 <h2 id="oh-note">Note for clients</h2>
-                <input
-                  aria-labelledby="oh-note"
-                  aria-describedby="oh-note-help"
-                  className="oh-input oh-schedule-note"
+                <NoteInput
+                  id="oh-note-input"
+                  labelledBy="oh-note"
+                  className="oh-schedule-note"
                   placeholder="e.g. Please arrive by 1 PM"
+                  help="Optional. One note for the whole schedule, shown below the hours."
                   value={schedule.note}
-                  onChange={e => this.onScheduleChange('note', e.target.value)}
+                  onChange={note => this.onScheduleChange('note', note)}
                 />
-                <span id="oh-note-help" className="oh-help">
-                  Optional. One note for the whole schedule, shown below the hours.
-                </span>
               </section>
             )}
             {showsCalendar && (

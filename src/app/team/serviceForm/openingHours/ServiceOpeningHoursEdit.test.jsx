@@ -2,6 +2,7 @@ import React from 'react';
 import { shallow } from 'enzyme';
 import ServiceOpeningHoursEdit from './ServiceOpeningHoursEdit';
 import PatternDrawer from './PatternDrawer';
+import { NoteInput } from './controls';
 import { DAYS } from '../../../../Constants';
 import {
   groupAtoms, describeCard, updateCard, updateRange, cardOnDay,
@@ -268,13 +269,21 @@ describe('ServiceOpeningHoursEdit', () => {
         ...saturday, weekday: 'Monday', byday: 'MO', description: 'Arrive by 1 PM',
       },
     ], false, updateValue);
-    const note = () => wrapper.find('input[aria-labelledby="oh-note"]');
+    const note = () => wrapper.find(NoteInput);
 
     expect(note().prop('value')).toBe('Mon: Arrive by 1 PM; Sat: Bring ID');
-    note().simulate('change', { target: { value: 'Bring ID' } });
+    note().prop('onChange')('Bring ID');
     wrapper.instance().updateValue();
     expect(updateValue.mock.calls[0][0].map(({ description }) => description))
       .toEqual(['Bring ID', 'Bring ID']);
+  });
+
+  it('shows the note for clients below the hours in view mode', () => {
+    const html = render([{ ...saturday, description: ' Bring ID ' }], true).html();
+
+    expect(html).toContain('Sat: 9AM to 5PM');
+    expect(html).toContain('Note for clients:</span> Bring ID');
+    expect(render([saturday], true).html()).not.toContain('Note for clients');
   });
 
   it('asks for different hours on a date from the calendar, adding nothing yet', () => {

@@ -3,6 +3,10 @@ import PropTypes from 'prop-types';
 
 export const ERROR_STYLE = { color: '#A02733', fontSize: '0.8em' };
 
+// The longest note for clients, about two lines on YourPeer: the schedule's note, shown below
+// the hours, and a holiday's, shown with its dates.
+export const NOTE_MAX_LENGTH = 120;
+
 let lastId = 0;
 // An id that stays the same for the life of a component, for aria-describedby and labels.
 export function useId(prefix) {
@@ -247,3 +251,50 @@ export function focusFirstProblem(container) {
   field.scrollIntoView({ block: 'center' });
   if (field.focus) field.focus();
 }
+
+// A note for clients, up to NOTE_MAX_LENGTH characters, with how many are left. A note saved
+// before the limit can be longer: it's kept, with a warning to shorten it.
+export function NoteInput({
+  id, value, onChange, placeholder, labelledBy, help, className,
+}) {
+  const { length } = value;
+  const tooLong = length > NOTE_MAX_LENGTH;
+  return (
+    <>
+      <input
+        id={id}
+        className={`oh-input ${className}`}
+        aria-labelledby={labelledBy || undefined}
+        aria-describedby={`${id}-count`}
+        aria-invalid={tooLong}
+        placeholder={placeholder}
+        maxLength={tooLong ? undefined : NOTE_MAX_LENGTH}
+        value={value}
+        onChange={e => onChange(e.target.value)}
+      />
+      <span
+        id={`${id}-count`}
+        className={`oh-note-count${tooLong ? ' oh-field-error' : ' oh-help'}`}
+      >
+        {tooLong
+          ? `! ${length - NOTE_MAX_LENGTH} characters over the ${NOTE_MAX_LENGTH} that fit in `
+            + 'about two lines on YourPeer. Please shorten it.'
+          : `${help ? `${help} ` : ''}${length}/${NOTE_MAX_LENGTH}`}
+      </span>
+    </>
+  );
+}
+
+NoteInput.propTypes = {
+  id: PropTypes.string.isRequired,
+  value: PropTypes.string.isRequired,
+  onChange: PropTypes.func.isRequired,
+  placeholder: PropTypes.string,
+  labelledBy: PropTypes.string,
+  help: PropTypes.string,
+  className: PropTypes.string,
+};
+
+NoteInput.defaultProps = {
+  placeholder: '', labelledBy: null, help: '', className: '',
+};

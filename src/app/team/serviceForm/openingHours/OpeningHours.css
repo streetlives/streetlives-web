@@ -215,6 +215,7 @@
 .oh-inline { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
 .oh-field { display: flex; flex-direction: column; gap: 8px; }
 .oh-schedule-note { width: 100%; }
+.oh-note-count { display: block; margin-top: 4px; font-size: 13px; }
 .oh-field-error { font-size: 13px; line-height: 1.4; color: var(--oh-error-ink); }
 
 /* The week table */
