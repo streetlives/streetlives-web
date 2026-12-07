@@ -252,35 +252,38 @@ export function focusFirstProblem(container) {
   if (field.focus) field.focus();
 }
 
-// A note for clients, up to NOTE_MAX_LENGTH characters, with how many are left. A note saved
-// before the limit can be longer: it's kept, with a warning to shorten it.
+// A note for clients, up to NOTE_MAX_LENGTH characters. A note saved before the limit can be
+// longer: it's kept, with a warning to shorten it.
 export function NoteInput({
   id, value, onChange, placeholder, labelledBy, help, className,
 }) {
   const { length } = value;
   const tooLong = length > NOTE_MAX_LENGTH;
+  const text = tooLong
+    ? `! ${length - NOTE_MAX_LENGTH} characters over the ${NOTE_MAX_LENGTH} that fit in about `
+      + 'two lines on YourPeer. Please shorten it.'
+    : help;
   return (
     <>
       <input
         id={id}
         className={`oh-input ${className}`}
         aria-labelledby={labelledBy || undefined}
-        aria-describedby={`${id}-count`}
+        aria-describedby={text ? `${id}-help` : undefined}
         aria-invalid={tooLong}
         placeholder={placeholder}
         maxLength={tooLong ? undefined : NOTE_MAX_LENGTH}
         value={value}
         onChange={e => onChange(e.target.value)}
       />
-      <span
-        id={`${id}-count`}
-        className={`oh-note-count${tooLong ? ' oh-field-error' : ' oh-help'}`}
-      >
-        {tooLong
-          ? `! ${length - NOTE_MAX_LENGTH} characters over the ${NOTE_MAX_LENGTH} that fit in `
-            + 'about two lines on YourPeer. Please shorten it.'
-          : `${help ? `${help} ` : ''}${length}/${NOTE_MAX_LENGTH}`}
-      </span>
+      {text && (
+        <span
+          id={`${id}-help`}
+          className={`oh-note-help${tooLong ? ' oh-field-error' : ' oh-help'}`}
+        >
+          {text}
+        </span>
+      )}
     </>
   );
 }
