@@ -16,6 +16,7 @@ const FormComponent = compose(withProps({
   ViewComponent: View,
   EditComponent: Edit,
   isEditing,
+  refreshOnFocus: true,
 }))(props => <Form {...props} />);
 
 const mapStateToProps = (state, ownProps) => ({
@@ -27,12 +28,8 @@ const mapStateToProps = (state, ownProps) => ({
 
 const mapDispatchToProps = (dispatch, ownProps) => ({
   fetchResourceData: bindActionCreators(actions.getLocation, dispatch),
-  updateValue: (proofs, serviceId, metaDataSection, fieldName) => {
-    // if (proofs.length === 0) {
-    //   return null;
-    // }
-
-    return dispatch(actions.updateService({
+  updateValue: (proofs, serviceId, metaDataSection, fieldName) =>
+    dispatch(actions.updateService({
       locationId: ownProps.match.params.locationId,
       serviceId,
       params: {
@@ -42,8 +39,7 @@ const mapDispatchToProps = (dispatch, ownProps) => ({
       },
       metaDataSection,
       fieldName,
-    }));
-  },
+    })),
 });
 
 export default connect(mapStateToProps, mapDispatchToProps)(FormComponent);
