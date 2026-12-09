@@ -128,9 +128,19 @@ function ExceptionDialog({
       hours: holiday.hours.length ? holiday.hours : [{ ...DEFAULT_HOURS }],
     });
   };
+  // A date nobody has filled in yet, like the one a new holiday starts with: adding another
+  // date, range or moving holiday takes its place, rather than leaving it behind to fill in.
+  const filledDates = () => holiday.dates.filter(date => date.from || date.to);
   const addDate = (isRange) => {
-    focusNext(`date-${holiday.dates.length}`);
-    update({ dates: [...holiday.dates, newDate({ isRange })] });
+    const dates = filledDates();
+    focusNext(`date-${dates.length}`);
+    update({ dates: [...dates, newDate({ isRange })] });
+  };
+  const addRule = () => update({ dates: filledDates(), rules: [...holiday.rules, newRule()] });
+  const changeYearly = (yearly) => {
+    // Moving holidays go when it stops repeating: leave a date to pick if nothing else is left.
+    const left = yearly || holiday.dates.length ? holiday.dates : [newDate()];
+    update({ yearly, dates: left });
   };
   const save = (e) => {
     e.preventDefault();
@@ -295,7 +305,7 @@ function ExceptionDialog({
                       <button
                         type="button"
                         className="oh-link"
-                        onClick={() => update({ rules: [...holiday.rules, newRule()] })}
+                        onClick={addRule}
                       >
                         + Add a holiday that moves, like Thanksgiving
                       </button>
@@ -314,7 +324,7 @@ function ExceptionDialog({
                     label="Repeats every year"
                     disabled={!holiday.closed}
                     describedBy={`${id}-yearly-help`}
-                    onChange={yearly => update({ yearly })}
+                    onChange={changeYearly}
                   />
                   <span id={`${id}-yearly-help`} className="oh-help">
                     {holiday.closed

@@ -124,12 +124,46 @@ describe('ExceptionsEdit', () => {
     const wrapper = openNew(render([], onChange));
 
     click(wrapper, '+ Add a range');
-    wrapper.find('button[aria-label="Remove Date 1"]').simulate('click');
     type(wrapper, 'input[aria-label="Range 1 first date"]', '2027-12-30');
     type(wrapper, 'input[aria-label="Range 1 last date"]', '2027-12-01');
     expect(wrapper.find('.oh-field-error').text()).toContain('The last date is before the first');
     wrapper.find('form').simulate('submit');
     expect(onChange).not.toHaveBeenCalled();
+  });
+
+  it('puts what is added in place of a date not yet picked', () => {
+    const onChange = jest.fn();
+    const wrapper = openNew(render([], onChange));
+
+    wrapper.find('button[role="switch"]').simulate('click');
+    click(wrapper, '+ Add a holiday that moves, like Thanksgiving');
+    expect(wrapper.find('input[aria-label="Date 1"]').exists()).toBe(false);
+    expect(wrapper.find('.oh-field-error').exists()).toBe(false);
+    click(wrapper, '+ Add a range');
+    expect(wrapper.find('input[type="date"]')).toHaveLength(2);
+    type(wrapper, 'input[aria-label="Range 1 first date"]', '2027-12-25');
+    type(wrapper, 'input[aria-label="Range 1 last date"]', '2028-01-01');
+    click(wrapper, '+ Add a date');
+    type(wrapper, 'input[aria-label="Date 2"]', '2027-07-04');
+    wrapper.find('form').simulate('submit');
+
+    expect(onChange.mock.calls[0][0][0]).toMatchObject({
+      yearly: true,
+      dates: [
+        newDate({ from: '2027-12-25', to: '2028-01-01', isRange: true }),
+        newDate({ from: '2027-07-04' }),
+      ],
+      rules: [newRule()],
+    });
+  });
+
+  it('leaves a date to pick when a closure with only moving holidays stops repeating', () => {
+    const wrapper = openNew(render([]));
+
+    wrapper.find('button[role="switch"]').simulate('click');
+    click(wrapper, '+ Add a holiday that moves, like Thanksgiving');
+    wrapper.find('button[role="switch"]').simulate('click');
+    expect(wrapper.find('input[aria-label="Date 1"]').exists()).toBe(true);
   });
 
   it('saves an edit over the holiday it came from', () => {
