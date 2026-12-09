@@ -24,6 +24,7 @@ const ViewComponent = compose(withProps({
 const FormComponent = compose(withProps({
   ViewComponent,
   EditComponent,
+  refreshOnFocus: true,
 }))(props => <Form {...props} />);
 
 const mapStateToProps = (state, ownProps) => {

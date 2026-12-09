@@ -22,14 +22,26 @@ class Form extends Component {
 
   componentDidMount() {
     const { resourceData } = this.props;
-    if (!resourceData || Object.keys(resourceData).length === 0) {
+    if (this.props.refreshOnFocus || !resourceData || Object.keys(resourceData).length === 0) {
       const { locationId } = this.props.match.params;
       this.props.fetchResourceData(locationId);
+      this.lastRefreshAt = Date.now();
+    }
+    if (this.props.refreshOnFocus) {
+      window.addEventListener('focus', this.refreshWhenVisible);
+      document.addEventListener('visibilitychange', this.refreshWhenVisible);
     }
   }
 
   componentWillReceiveProps(props) {
     this.setState({ isEditing: this.isEditing(props.value) });
+  }
+
+  componentWillUnmount() {
+    if (this.props.refreshOnFocus) {
+      window.removeEventListener('focus', this.refreshWhenVisible);
+      document.removeEventListener('visibilitychange', this.refreshWhenVisible);
+    }
   }
 
   onConfirm = () => {
@@ -53,6 +65,13 @@ class Form extends Component {
   onCancel = (e) => {
     e.preventDefault();
     this.setState({ isEditing: false });
+  };
+
+  refreshWhenVisible = () => {
+    if (document.visibilityState === 'hidden' || this.state.isEditing ||
+      Date.now() - this.lastRefreshAt < 30000) return;
+    this.lastRefreshAt = Date.now();
+    this.props.fetchResourceData(this.props.match.params.locationId);
   };
 
   render() {
@@ -110,6 +129,7 @@ Form.propTypes = {
   onInputBlur: PropTypes.func,
   metaDataSection: PropTypes.string,
   fieldName: PropTypes.string,
+  refreshOnFocus: PropTypes.bool,
 };
 
 export default Form;
