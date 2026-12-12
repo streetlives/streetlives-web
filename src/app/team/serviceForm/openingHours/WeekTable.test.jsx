@@ -55,6 +55,51 @@ describe('WeekTable', () => {
     expect(sunday.text()).toContain('Closed');
   });
 
+  it('adds a validated break to the draft and immediately shows two time ranges', () => {
+    function Editable() {
+      const [current, setCurrent] = useState([
+        newAtom({ day: 'Monday', opensAt: '10:00', closesAt: '18:00' }),
+      ]);
+      return (
+        <WeekTable
+          cards={groupAtoms(current)}
+          onAtoms={update => setCurrent(update(current))}
+          onOpenCard={() => {}}
+        />
+      );
+    }
+    const wrapper = mount(<Editable />);
+    const monday = () => dayRow(wrapper, 'Monday');
+    monday().find('button[aria-label="Add a break to Monday\'s range 1"]').simulate('click');
+    expect(monday().find('button[aria-label="Add a break to Monday\'s range 1"]')
+      .prop('aria-expanded'))
+      .toBe(true);
+    const dialog = () => monday().find('[role="dialog"][aria-label="Add a break on Monday"]');
+    dialog().find('input[aria-label="Monday break starts"]')
+      .simulate('change', { target: { value: '13:00' } });
+    dialog().find('input[aria-label="Monday break ends"]')
+      .simulate('change', { target: { value: '13:10' } });
+    expect(dialog().find('button').filterWhere(button => button.text() === 'Add break')
+      .prop('disabled'))
+      .toBe(true);
+    dialog().find('input[aria-label="Monday break ends"]')
+      .simulate('change', { target: { value: '13:30' } });
+    dialog().find('button').filterWhere(button => button.text() === 'Add break').simulate('click');
+    expect(monday().find('.oh-range')).toHaveLength(2);
+    expect(monday().find('.oh-range input[type="time"]').map(input => input.prop('value')))
+      .toEqual(['10:00', '13:00', '13:30', '18:00']);
+    expect(monday().find('[role="dialog"]')).toHaveLength(0);
+    wrapper.unmount();
+  });
+
+  it('leaves the separator noninteractive for ranges shorter than 45 minutes', () => {
+    const monday = dayRow(render([
+      newAtom({ day: 'Monday', opensAt: '10:00', closesAt: '10:44' }),
+    ]), 'Monday');
+    expect(monday.find('.oh-range-separator')).toHaveLength(1);
+    expect(monday.find('button[aria-label="Add a break to Monday\'s range 1"]')).toHaveLength(0);
+  });
+
   describe('focuses the new opening time', () => {
     // A table that keeps its own hours, in the page so focus works.
     function Editable({ atoms }) {

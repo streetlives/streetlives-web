@@ -10,6 +10,9 @@ import {
 import {
   Switch, TimeInput, NextDayTag, TrashIcon, useFocusNext,
 } from './controls';
+import {
+  canAddBreak, suggestedBreak, breakError, splitRangeAtBreak,
+} from './breakRange';
 
 const WEEKDAYS = DAYS.slice(0, 5);
 const DEFAULT_RANGES = [{ opensAt: '09:00', closesAt: '17:00' }];
@@ -102,6 +105,78 @@ CopyPopover.propTypes = {
   onClose: PropTypes.func.isRequired,
 };
 
+function BreakPopover({
+  day, range, onApply, onClose,
+}) {
+  const suggestion = suggestedBreak(range);
+  const [start, setStart] = useState(suggestion.start);
+  const [end, setEnd] = useState(suggestion.end);
+  const ref = useRef(null);
+  const close = useRef(onClose);
+  close.current = onClose;
+  const error = breakError(range, start, end);
+
+  useEffect(() => {
+    const popover = ref.current;
+    popover.querySelector('input').focus();
+    const closeOutside = (e) => {
+      if (!popover.contains(e.target)) close.current(false);
+    };
+    const closeOnEscape = e => e.key === 'Escape' && close.current(true);
+    document.addEventListener('mousedown', closeOutside);
+    popover.addEventListener('keydown', closeOnEscape);
+    return () => {
+      document.removeEventListener('mousedown', closeOutside);
+      popover.removeEventListener('keydown', closeOnEscape);
+    };
+  }, []);
+
+  return (
+    <div
+      ref={ref}
+      role="dialog"
+      aria-label={`Add a break on ${day}`}
+      className="oh-popover oh-break-popover"
+    >
+      <strong>Add a break on {day}</strong>
+      <span className="oh-help">
+        Within {range.opensAt}–{range.closesAt}. Keep at least 15 minutes open on each side
+        and a 15 minute break.
+      </span>
+      <div className="oh-break-times">
+        <TimeInput
+          label={`${day} break starts`}
+          value={start}
+          onChange={setStart}
+          invalid={!!error}
+        />
+        <span>to</span>
+        <TimeInput label={`${day} break ends`} value={end} onChange={setEnd} invalid={!!error} />
+      </div>
+      {error && <span className="oh-field-error" role="alert">{error}</span>}
+      <div className="oh-popover-actions">
+        <button type="button" className="oh-link" onClick={() => onClose(true)}>Cancel</button>
+        <span className="oh-flex" />
+        <button
+          type="button"
+          className="oh-btn oh-primary"
+          disabled={!!error}
+          onClick={() => onApply(start, end)}
+        >
+          Add break
+        </button>
+      </div>
+    </div>
+  );
+}
+
+BreakPopover.propTypes = {
+  day: PropTypes.string.isRequired,
+  range: PropTypes.shape({ opensAt: PropTypes.string, closesAt: PropTypes.string }).isRequired,
+  onApply: PropTypes.func.isRequired,
+  onClose: PropTypes.func.isRequired,
+};
+
 // More hours on a day than its row shows, such as "1st and 3rd Sat of every month" on a day that
 // also has weekly hours, or a card with no weekday.
 function PatternLine({ card, onOpen }) {
@@ -133,12 +208,20 @@ PatternLine.propTypes = {
 // (see setDayRanges). Any other cards on a day sit under its row, and open in the drawer to edit.
 function WeekTable({ cards, onAtoms, onOpenCard }) {
   const [copyFrom, setCopyFrom] = useState(null);
+  const [breakFor, setBreakFor] = useState(null);
   const copyButtons = useRef({});
+  const breakButtons = useRef({});
   const [focusNext, isNext] = useFocusNext();
 
   const closeCopy = (restoreFocus) => {
     if (restoreFocus && copyButtons.current[copyFrom]) copyButtons.current[copyFrom].focus();
     setCopyFrom(null);
+  };
+  const closeBreak = (restoreFocus) => {
+    if (restoreFocus && breakFor && breakButtons.current[`${breakFor.day}-${breakFor.index}`]) {
+      breakButtons.current[`${breakFor.day}-${breakFor.index}`].focus();
+    }
+    setBreakFor(null);
   };
   const setRanges = (day, ranges) => onAtoms(atoms => setDayRanges(atoms, day, ranges));
   const rangesOn = (day) => {
@@ -173,8 +256,10 @@ function WeekTable({ cards, onAtoms, onOpenCard }) {
         const skips = card ? card.exdates.filter(date => moment(date).format('dddd') === day) : [];
         const error = card && !shownErrors.has(card) && getCardError(card);
         if (error) shownErrors.add(card);
-        const updateRange = (i, changes) =>
+        const updateRange = (i, changes) => {
+          setBreakFor(null);
           setRanges(day, ranges.map((range, j) => (i === j ? { ...range, ...changes } : range)));
+        };
 
         return (
           <div key={day} className="oh-day">
@@ -197,7 +282,23 @@ function WeekTable({ cards, onAtoms, onOpenCard }) {
                       focusOnMount={isNext(`${day}-${i}`)}
                       onChange={opensAt => updateRange(i, { opensAt })}
                     />
-                    <span aria-hidden="true">–</span>
+                    {canAddBreak(range) ? (
+                      <button
+                        type="button"
+                        className="oh-break-trigger"
+                        aria-label={`Add a break to ${day}'s range ${i + 1}`}
+                        aria-expanded={!!breakFor && breakFor.day === day && breakFor.index === i}
+                        title="Add a break"
+                        ref={(el) => { breakButtons.current[`${day}-${i}`] = el; }}
+                        onClick={() => {
+                          setCopyFrom(null);
+                          setBreakFor(breakFor && breakFor.day === day && breakFor.index === i
+                            ? null : { day, index: i });
+                        }}
+                      >
+                        <span aria-hidden="true">–</span>
+                      </button>
+                    ) : <span className="oh-range-separator" aria-hidden="true">–</span>}
                     <TimeInput
                       label={`${day} closes${ranges.length > 1 ? ` (range ${i + 1})` : ''}`}
                       value={range.closesAt}
@@ -247,7 +348,10 @@ function WeekTable({ cards, onAtoms, onOpenCard }) {
                       className="oh-link oh-reveal"
                       aria-expanded={copyFrom === day}
                       ref={(el) => { copyButtons.current[day] = el; }}
-                      onClick={() => setCopyFrom(copyFrom === day ? null : day)}
+                      onClick={() => {
+                        setBreakFor(null);
+                        setCopyFrom(copyFrom === day ? null : day);
+                      }}
                     >
                       Copy to…
                     </button>
@@ -262,6 +366,24 @@ function WeekTable({ cards, onAtoms, onOpenCard }) {
                   </>
                 )}
               </div>
+              {breakFor && breakFor.day === day && ranges[breakFor.index] && (
+                <BreakPopover
+                  key={`${day}-${breakFor.index}`}
+                  day={day}
+                  range={ranges[breakFor.index]}
+                  onClose={closeBreak}
+                  onApply={(start, end) => {
+                    const split = splitRangeAtBreak(ranges[breakFor.index], start, end);
+                    if (!split) return;
+                    setRanges(day, [
+                      ...ranges.slice(0, breakFor.index),
+                      ...split,
+                      ...ranges.slice(breakFor.index + 1),
+                    ]);
+                    setBreakFor(null);
+                  }}
+                />
+              )}
               {copyFrom === day && (
                 <CopyPopover
                   day={day}
