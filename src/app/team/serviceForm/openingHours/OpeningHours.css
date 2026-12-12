@@ -237,6 +237,28 @@
 .oh-day-name { font-weight: 700; font-size: 15px; }
 .oh-ranges { display: flex; flex-direction: column; gap: 6px; }
 .oh-range { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+.oh-range-separator { display: inline-flex; width: 22px; justify-content: center; }
+.oh-break-trigger {
+  width: 22px;
+  height: 32px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  padding: 0;
+  border: 0;
+  border-radius: 5px;
+  background: transparent;
+  color: var(--oh-ink);
+  cursor: pointer;
+  font-size: 18px;
+}
+.oh-break-trigger:hover, .oh-break-trigger[aria-expanded="true"] {
+  background: var(--oh-action-tint);
+  color: var(--oh-action);
+}
+.oh-break-trigger:focus-visible { outline: 2px solid var(--oh-action); outline-offset: 1px; }
+.oh-break-times { display: flex; align-items: center; gap: 8px; }
+.oh-break-times .oh-time { min-width: 0; flex: 1; }
 .oh-row-actions { display: flex; align-items: center; gap: 2px; justify-content: flex-end; }
 
 /* Row actions show on hover or keyboard focus, where there's a mouse to hover with. */
