@@ -22,11 +22,20 @@ export const suggestedBreak = (range) => {
   if (!canAddBreak(range)) return null;
   const from = minutes(range.opensAt);
   const to = minutes(range.closesAt);
-  const start = from + Math.max(
-    MIN_PART_MINUTES,
-    Math.floor((to - from - MIN_PART_MINUTES) / 30) * 15,
-  );
-  return { start: clock(start), end: clock(start + MIN_PART_MINUTES) };
+  const duration = Math.min(60, Math.floor((to - from - 2 * MIN_PART_MINUTES) / 15) * 15);
+  const earliest = from + MIN_PART_MINUTES;
+  const latest = to - MIN_PART_MINUTES - duration;
+  const ideal = (from + to - duration) / 2;
+  const quarterHours = [];
+  for (let candidate = Math.ceil(earliest / 15) * 15; candidate <= latest; candidate += 15) {
+    quarterHours.push(candidate);
+  }
+  const fullHours = quarterHours.filter(candidate => candidate % 60 === 0);
+  const choices = fullHours.length ? fullHours : quarterHours.length ? quarterHours : [earliest];
+  const start = choices.reduce((best, candidate) => (
+    Math.abs(candidate - ideal) < Math.abs(best - ideal) ? candidate : best
+  ));
+  return { start: clock(start), end: clock(start + duration) };
 };
 
 export const breakError = (range, start, end) => {

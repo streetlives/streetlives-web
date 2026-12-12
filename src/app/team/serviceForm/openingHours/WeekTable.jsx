@@ -141,7 +141,7 @@ function BreakPopover({
       <strong>Add a break on {day}</strong>
       <span className="oh-help">
         Within {range.opensAt}–{range.closesAt}. Keep at least 15 minutes open on each side
-        and a 15 minute break.
+        and a break of at least 15 minutes.
       </span>
       <div className="oh-break-times">
         <TimeInput

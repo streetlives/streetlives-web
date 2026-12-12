@@ -23,6 +23,18 @@ describe('splitting an opening range with a break', () => {
       .toEqual([{ opensAt: '10:00', closesAt: '10:15' }, { opensAt: '10:30', closesAt: '10:45' }]);
   });
 
+  it('defaults near the middle with full hour starts and scales down by 15 minutes', () => {
+    expect(suggestedBreak({ opensAt: '09:00', closesAt: '17:00' }))
+      .toEqual({ start: '12:00', end: '13:00' });
+    expect(suggestedBreak(range)).toEqual({ start: '13:00', end: '14:00' });
+    expect(suggestedBreak({ opensAt: '10:00', closesAt: '11:15' }))
+      .toEqual({ start: '10:15', end: '11:00' });
+    expect(suggestedBreak({ opensAt: '10:00', closesAt: '11:00' }))
+      .toEqual({ start: '10:15', end: '10:45' });
+    expect(suggestedBreak({ opensAt: '10:00', closesAt: '10:45' }))
+      .toEqual({ start: '10:15', end: '10:30' });
+  });
+
   it('rejects a gap outside the range, a short segment, a short break, and reversed times', () => {
     expect(breakError(range, '09:45', '10:15')).toMatch(/before and after/);
     expect(breakError(range, '17:45', '18:15')).toMatch(/before and after/);
