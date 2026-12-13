@@ -26,7 +26,7 @@ const FormComponent = compose(withProps({
   isEditing: value => !Array.isArray(value),
 }))(props => <Form {...props} />);
 
-const mapStateToProps = (state, ownProps) => ({
+export const mapStateToProps = (state, ownProps) => ({
   resourceData: getService(state, ownProps),
   value: getIrregularOpeningHours(state, ownProps)
     // Recurring closures can carry their own occasion (for example Christmas).
