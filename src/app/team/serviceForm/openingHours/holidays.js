@@ -101,7 +101,7 @@ const withoutEmpty = row => Object.keys(row).reduce((kept, key) => (
 
 // What a saved row holds, without the API's ids and timestamps.
 const ROW_FIELDS = ['closed', 'opensAt', 'closesAt', 'weekday', 'freq', 'interval', 'byday',
-  'bymonthday', 'bymonth', 'validFrom', 'validTo', 'exdates', 'description'];
+  'bymonthday', 'bymonth', 'validFrom', 'validTo', 'exdates', 'description', 'occasion'];
 const cleanRow = row => withoutEmpty(ROW_FIELDS.reduce((kept, key) => ({
   ...kept, [key]: row[key] === '' ? null : row[key],
 }), {}));
@@ -210,8 +210,13 @@ export function readHolidays(rows, today) {
   const openDates = new Map();
   rows.forEach((row) => {
     const api = toApiRow(row);
-    const description = (row.description || '').trim();
+    const description = (row.description ||
+      (row.occasion && !['COVID19', 'CLOSURE'].includes(row.occasion) ? row.occasion : '')).trim();
     if (isRecurringClosure(api)) {
+      if (row.occasion && row.occasion !== 'COVID19') {
+        legacy.push({ legacy: true, description, rows: [cleanRow(row)] });
+        return;
+      }
       if (row.freq === 'MONTHLY' && isEditableMonthly(row, today)) {
         const holiday = group(`monthly|${description}`, () => ({
           ...newHoliday({ description, monthly: true, dates: [] }), monthDays: [],
@@ -457,7 +462,16 @@ function describeLegacyRow(row) {
   const interval = row.interval > 1 ? `, every ${nth(row.interval)} time` : '';
   let rule;
   if (row.freq === 'YEARLY') {
-    if (allDays) rule = `All of ${months}, every year`;
+    if (row.byday && row.bymonthday) {
+      const days = String(row.bymonthday).split(',').map(Number);
+      const first = Math.min(...days);
+      const last = Math.max(...days);
+      const span = last - first;
+      const dates = days.length === span + 1
+        ? `${first}${first === last ? '' : `–${last}`}` : days.join(', ');
+      const namedWeekdays = /^[A-Z]{2}$/.test(row.byday) ? `${weekdays}s` : weekdays;
+      rule = `${namedWeekdays} on ${months} ${dates}, every year`;
+    } else if (allDays) rule = `All of ${months}, every year`;
     else if (row.byday) rule = `Every ${weekdays} of ${months}`;
     else rule = `Every ${months} ${String(row.bymonthday).split(',').join(', ')}`;
   } else if (row.freq === 'MONTHLY') {

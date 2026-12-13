@@ -29,7 +29,9 @@ const FormComponent = compose(withProps({
 const mapStateToProps = (state, ownProps) => ({
   resourceData: getService(state, ownProps),
   value: getIrregularOpeningHours(state, ownProps)
-    .filter(({ occasion, closed }) => occasion === OCCASIONS.COVID19),
+    // Recurring closures can carry their own occasion (for example Christmas).
+    // Keep them visible alongside the regular schedule so editing cannot drop them.
+    .filter(({ occasion, closed, freq }) => occasion === OCCASIONS.COVID19 || (closed && !!freq)),
   id: getServiceId(ownProps),
   resourceLoadError: selectLocationError(state, ownProps),
 });
@@ -44,7 +46,7 @@ const mapDispatchToProps = (dispatch, ownProps) => ({
         [fieldName]: hours.map(hoursPart => ({
           closed: false,
           ...hoursPart,
-          occasion: OCCASIONS.COVID19,
+          occasion: hoursPart.occasion || OCCASIONS.COVID19,
         })),
       },
       metaDataSection,

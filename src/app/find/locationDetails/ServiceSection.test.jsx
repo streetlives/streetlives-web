@@ -54,6 +54,26 @@ describe('ServiceSection schedule', () => {
     ]);
   });
 
+  it('shows recurring closures with a specific occasion', () => {
+    expect(scheduleText([
+      row({ weekday: 6, opens_at: '10:00:00', closes_at: '12:00:00' }),
+      row({
+        occasion: 'Christmas',
+        closed: true,
+        weekday: null,
+        freq: 'YEARLY',
+        byday: 'SA',
+        bymonth: '12',
+        bymonthday: '26,27,28,29,30,31',
+        opens_at: null,
+        closes_at: null,
+      }),
+    ])).toEqual([
+      'Open Saturday 10 AM to 12 PM',
+      'Saturdays on December 26–31, every year (Christmas): Closed',
+    ]);
+  });
+
   it('does not mark a service suspended because of a holiday closure', () => {
     const wrapper = shallow(<ServiceSection
       service={{

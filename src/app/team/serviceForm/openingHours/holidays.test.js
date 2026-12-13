@@ -107,6 +107,36 @@ describe('holidayRows', () => {
 });
 
 describe('readHolidays', () => {
+  it('shows and preserves Christmas Saturday closures with an exact day range', () => {
+    const rows = [
+      {
+        closed: true,
+        occasion: 'Christmas',
+        freq: 'YEARLY',
+        byday: 'SA',
+        bymonth: '12',
+        bymonthday: '26,27,28,29,30,31',
+      },
+      {
+        closed: true,
+        occasion: 'Christmas',
+        freq: 'YEARLY',
+        byday: 'SA',
+        bymonth: '1',
+        bymonthday: '1,2,3,4,5,6,7,8,9,10,11,12,13,14,15',
+      },
+    ];
+    const holidays = readHolidays(rows, TODAY);
+    expect(holidays.flatMap(holidayRows)).toEqual(rows);
+    expect(holidays.map(describeHolidayDates)).toEqual([
+      'Saturdays on December 26–31, every year',
+      'Saturdays on January 1–15, every year',
+    ]);
+    expect(holidayOn(holidays[0], '2026-12-26')).toBe('yearly');
+    expect(holidayOn(holidays[1], '2027-01-02')).toBe('yearly');
+    expect(holidayOn(holidays[0], '2027-12-25')).toBeNull();
+  });
+
   it('makes simple monthly closures editable and keeps their effective dates', () => {
     const rows = [
       { closed: true, freq: 'MONTHLY', bymonthday: '1,2,3,4,5,6,7' },

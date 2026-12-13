@@ -94,6 +94,35 @@ describe('groupAtoms', () => {
 });
 
 describe('applySchedule and readSchedule', () => {
+  it('keeps named recurring closures when editing regular opening hours', () => {
+    const closures = [
+      {
+        closed: true,
+        occasion: 'Christmas',
+        freq: 'YEARLY',
+        byday: 'SA',
+        bymonth: '12',
+        bymonthday: '26,27,28,29,30,31',
+      },
+      {
+        closed: true,
+        occasion: 'Christmas',
+        freq: 'YEARLY',
+        byday: 'SA',
+        bymonth: '1',
+        bymonthday: '1,2,3,4,5,6,7,8,9,10,11,12,13,14,15',
+      },
+    ];
+    const schedule = read([{
+      weekday: 'Saturday',
+      closed: false,
+      opensAt: '10:00',
+      closesAt: '12:00',
+      occasion: 'COVID19',
+    }, ...closures]);
+    expect(applySchedule(schedule).slice(1)).toEqual(closures);
+  });
+
   it('saves one row per day and range', () => {
     expect(save(atoms(['Monday'], [['09:00', '13:00'], ['14:00', '17:00']]))).toEqual([
       {
