@@ -74,7 +74,7 @@ describe('ExceptionsEdit', () => {
     const wrapper = openNew(render([], onChange));
 
     expect(wrapper.text()).not.toContain('holiday that moves');
-    wrapper.find('button[role="switch"]').simulate('click');
+    choose(wrapper, 'Repeats', 'Every year');
     type(wrapper, 'input[aria-label="Date 1"]', '2027-12-25');
     click(wrapper, '+ Add a holiday that moves, like Thanksgiving');
     type(wrapper, 'select[aria-label="Month"]', '11');
@@ -94,11 +94,8 @@ describe('ExceptionsEdit', () => {
     const wrapper = openNew(render([], onChange));
 
     choose(wrapper, 'What happens on these dates', 'Different hours');
-    const toggle = wrapper.find('button[role="switch"]');
-    expect(toggle.prop('disabled')).toBe(true);
-    expect(wrapper.find(`#${toggle.prop('aria-describedby')}`).text())
-      .toBe('Only closures can repeat every year. For different hours, add the dates for each '
-        + 'year.');
+    expect(wrapper.find('[aria-label="Repeats"] button')).toHaveLength(0);
+    expect(wrapper.text()).toContain('Different hours apply to specific dates only.');
     type(wrapper, 'input[aria-label="Date 1"]', '2027-12-24');
     expect(wrapper.find('.oh-preview-rule').text()).toContain('9AM to 5PM');
     type(wrapper, 'input[aria-label="Range 1 closes"]', '');
@@ -116,7 +113,8 @@ describe('ExceptionsEdit', () => {
 
     wrapper.find('button[aria-label="Edit Christmas"]').simulate('click');
     choose(wrapper, 'What happens on these dates', 'Different hours');
-    expect(wrapper.find('button[role="switch"]').prop('aria-checked')).toBe(false);
+    expect(wrapper.find('[aria-label="Repeats"] button')).toHaveLength(0);
+    expect(wrapper.text()).toContain('Different hours apply to specific dates only.');
   });
 
   it('waits for a last date after the first', () => {
@@ -135,7 +133,7 @@ describe('ExceptionsEdit', () => {
     const onChange = jest.fn();
     const wrapper = openNew(render([], onChange));
 
-    wrapper.find('button[role="switch"]').simulate('click');
+    choose(wrapper, 'Repeats', 'Every year');
     click(wrapper, '+ Add a holiday that moves, like Thanksgiving');
     expect(wrapper.find('input[aria-label="Date 1"]').exists()).toBe(false);
     expect(wrapper.find('.oh-field-error').exists()).toBe(false);
@@ -160,9 +158,9 @@ describe('ExceptionsEdit', () => {
   it('leaves a date to pick when a closure with only moving holidays stops repeating', () => {
     const wrapper = openNew(render([]));
 
-    wrapper.find('button[role="switch"]').simulate('click');
+    choose(wrapper, 'Repeats', 'Every year');
     click(wrapper, '+ Add a holiday that moves, like Thanksgiving');
-    wrapper.find('button[role="switch"]').simulate('click');
+    choose(wrapper, 'Repeats', 'Once');
     expect(wrapper.find('input[aria-label="Date 1"]').exists()).toBe(true);
   });
 
@@ -186,7 +184,11 @@ describe('ExceptionsEdit', () => {
 
   it('keeps holidays made with the old form as they are, to remove', () => {
     const [lastFriday] = readHolidays([{
-      closed: true, freq: 'MONTHLY', byday: '-1FR', description: 'Staff training',
+      closed: true,
+      freq: 'MONTHLY',
+      byday: '-1FR',
+      validFrom: '2026-12-01',
+      description: 'Staff training',
     }], '2026-12-01');
     const wrapper = render([lastFriday]);
 

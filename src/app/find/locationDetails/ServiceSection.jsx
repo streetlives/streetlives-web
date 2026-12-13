@@ -109,11 +109,13 @@ function ServiceSection({ service, showOnMount }) {
 
   const coronavirusInfo =
     service.EventRelatedInfos &&
-    service.EventRelatedInfos.filter(({ event }) => event === OCCASIONS.CLOSURE || event === OCCASIONS.COVID19);
+    service.EventRelatedInfos.filter(({ event }) =>
+      event === OCCASIONS.CLOSURE || event === OCCASIONS.COVID19);
 
   const holidaySchedules =
     service.HolidaySchedules &&
-    service.HolidaySchedules.filter(({ occasion }) => occasion === OCCASIONS.CLOSURE || occasion === OCCASIONS.COVID19);
+    service.HolidaySchedules.filter(row => row.occasion === OCCASIONS.CLOSURE ||
+      row.occasion === OCCASIONS.COVID19 || (row.closed && !!row.freq));
   // Special hours (holidays and other dates) don't say whether the service runs at all.
   const schedule = holidaySchedules && holidaySchedules.filter(row => !isSpecialRow(row));
   const specialRows = (holidaySchedules || []).filter(isSpecialRow);

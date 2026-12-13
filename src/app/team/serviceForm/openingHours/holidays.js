@@ -2,14 +2,16 @@
 // entry in the editor with one note, such as "Closed Thanksgiving, Christmas and New Year":
 // - it's closed, or open with different hours;
 // - on one or more dates or ranges of dates;
-// - for those dates only, or (closed only) every year, when it can also name a weekday of a
-//   month, "the 4th Thursday of November", for holidays that move.
+// - for those dates only, or (closed only) every month or year. Monthly closures can name
+//   calendar days or numbered weekdays; yearly closures can name moving holidays.
 // A holiday is saved as several rows with the same note (description): one-offs for its dates
 // (closed, or one row per time range), or for every year one YEARLY closure row per month of
-// its dates plus one per weekday of a month. readHolidays groups the rows back by note.
+// its dates plus one per weekday of a month. Monthly closures use MONTHLY rows the same way.
+// readHolidays groups the rows back by note and recurrence.
 //
-// Rows the editor can't show this way, made with the form before (closures every month or with
-// start and end dates or "open anyway" dates, or one-offs limited to one weekday), are read as
+// Rows the editor can't show this way, made with the form before (recurrences with selected
+// months, start and end dates or "open anyway" dates, or one-offs limited to a weekday),
+// are read as
 // legacy holidays: kept as they are, described, and removable, but not editable.
 import moment from 'moment';
 import { DAYS } from '../../../../Constants';
@@ -27,6 +29,7 @@ export const NTH_OPTIONS = [
   { value: '2', label: '2nd' },
   { value: '3', label: '3rd' },
   { value: '4', label: '4th' },
+  { value: '5', label: '5th' },
   { value: '-1', label: 'last' },
 ];
 
@@ -44,13 +47,18 @@ export const newRule = (changes = {}) => ({
   week: '4', day: 'Thursday', month: '11', ...changes,
 });
 
+export const newMonthlyDate = (changes = {}) => ({ from: '', to: '', ...changes });
+
 export const newHoliday = (changes = {}) => ({
   description: '',
   closed: true,
   hours: [],
   yearly: false,
+  monthly: false,
   dates: [newDate()],
   rules: [],
+  monthlyDates: [],
+  monthlyRules: [],
   ...changes,
 });
 
@@ -93,7 +101,7 @@ const withoutEmpty = row => Object.keys(row).reduce((kept, key) => (
 
 // What a saved row holds, without the API's ids and timestamps.
 const ROW_FIELDS = ['closed', 'opensAt', 'closesAt', 'weekday', 'freq', 'interval', 'byday',
-  'bymonthday', 'bymonth', 'validFrom', 'validTo', 'exdates', 'description'];
+  'bymonthday', 'bymonth', 'validFrom', 'validTo', 'exdates', 'description', 'occasion'];
 const cleanRow = row => withoutEmpty(ROW_FIELDS.reduce((kept, key) => ({
   ...kept, [key]: row[key] === '' ? null : row[key],
 }), {}));
@@ -131,6 +139,31 @@ function isEditableYearly(row, today) {
       .every(day => day >= 1 && day <= DAYS_IN_MONTH[month - 1]);
   }
   return !row.bymonthday && /^(-1|[1-5])(MO|TU|WE|TH|FR|SA|SU)$/.test(row.byday || '');
+}
+
+// Monthly rows with bounds, exceptions or selected months still use the old form's semantics.
+function isEditableMonthly(row, today) {
+  if (row.freq !== 'MONTHLY' || (row.interval || 1) > 1 || row.validFrom || row.validTo ||
+    row.bymonth || row.weekday || (row.exdates || []).some(date => date.slice(0, 10) >= today)) {
+    return false;
+  }
+  if (row.bymonthday && !row.byday) {
+    return String(row.bymonthday).split(',').every(day =>
+      /^(?:[1-9]|[12]\d|3[01])$/.test(day));
+  }
+  return !row.bymonthday && String(row.byday || '').split(',').every(day =>
+    /^(-1|[1-5])(MO|TU|WE|TH|FR|SA|SU)$/.test(day));
+}
+
+function monthlyDates(days) {
+  const sorted = [...new Set(days)].sort((a, b) => a - b);
+  const ranges = [];
+  sorted.forEach((day) => {
+    const last = ranges[ranges.length - 1];
+    if (last && Number(last.to) + 1 === day) last.to = String(day);
+    else ranges.push(newMonthlyDate({ from: String(day), to: String(day) }));
+  });
+  return ranges;
 }
 
 // Days of the year (as month and day) to date items: runs of days in a row, a run carrying on
@@ -177,8 +210,29 @@ export function readHolidays(rows, today) {
   const openDates = new Map();
   rows.forEach((row) => {
     const api = toApiRow(row);
-    const description = (row.description || '').trim();
+    const description = (row.description ||
+      (row.occasion && !['COVID19', 'CLOSURE'].includes(row.occasion) ? row.occasion : '')).trim();
     if (isRecurringClosure(api)) {
+      if (row.occasion && row.occasion !== 'COVID19') {
+        legacy.push({ legacy: true, description, rows: [cleanRow(row)] });
+        return;
+      }
+      if (row.freq === 'MONTHLY' && isEditableMonthly(row, today)) {
+        const holiday = group(`monthly|${description}`, () => ({
+          ...newHoliday({ description, monthly: true, dates: [] }), monthDays: [],
+        }));
+        if (row.byday) {
+          String(row.byday).split(',').forEach((part) => {
+            const [, week, code] = part.match(/^(-?\d)([A-Z]{2})$/);
+            holiday.monthlyRules.push(newRule({
+              week, day: DAYS[BYDAY_CODES.indexOf(code)],
+            }));
+          });
+        } else {
+          holiday.monthDays.push(...String(row.bymonthday).split(',').map(Number));
+        }
+        return;
+      }
       if (!isEditableYearly(row, today)) {
         legacy.push({ legacy: true, description, rows: [cleanRow(row)] });
         return;
@@ -223,10 +277,18 @@ export function readHolidays(rows, today) {
   });
 
   const holidays = [...groups.values()].map(({ monthDays, ...holiday }) => {
-    const dates = monthDays ? yearlyDates(monthDays, today) : holiday.dates;
+    const dates = monthDays && holiday.yearly ? yearlyDates(monthDays, today) : holiday.dates;
     const unique = dates.filter((date, i) => dates.findIndex(other =>
       other.from === date.from && other.to === date.to) === i);
-    return { ...holiday, dates: unique.sort((a, b) => a.from.localeCompare(b.from)) };
+    return {
+      ...holiday,
+      dates: unique.sort((a, b) => a.from.localeCompare(b.from)),
+      monthlyDates: holiday.monthly ? monthlyDates(monthDays) : holiday.monthlyDates,
+      monthlyRules: holiday.monthly
+        ? holiday.monthlyRules.filter((rule, i) => holiday.monthlyRules.findIndex(other =>
+          other.week === rule.week && other.day === rule.day) === i)
+        : holiday.monthlyRules,
+    };
   });
   return [...holidays, ...legacy];
 }
@@ -246,6 +308,24 @@ export function holidayRows(holiday) {
   if (holiday.legacy) return holiday.rows;
   const description = holiday.description.trim() || null;
   const dates = holiday.dates.filter(date => date.from);
+  if (holiday.monthly) {
+    const days = [...new Set(holiday.monthlyDates.flatMap(({ from, to }) => {
+      const first = Number(from);
+      const last = Number(to || from);
+      return Array.from({ length: (last - first) + 1 }, (_, i) => first + i);
+    }))].sort((a, b) => a - b);
+    return [
+      ...(days.length ? [withoutEmpty({
+        closed: true, freq: 'MONTHLY', bymonthday: days.join(','), description,
+      })] : []),
+      ...holiday.monthlyRules.map(rule => withoutEmpty({
+        closed: true,
+        freq: 'MONTHLY',
+        byday: `${rule.week}${BYDAY_CODES[DAYS.indexOf(rule.day)]}`,
+        description,
+      })),
+    ];
+  }
   if (holiday.yearly) {
     const daysByMonth = new Map();
     dates.flatMap(monthDaysOf).forEach(([month, day]) => {
@@ -291,6 +371,22 @@ const isWholeDate = date => /^\d{4}-\d{2}-\d{2}$/.test(date) &&
 // 'dates', 'from' or 'to' (of date `index`), or 'hours'.
 export function getHolidayError(holiday) {
   if (holiday.legacy) return null;
+  if (holiday.monthly) {
+    if (!holiday.closed) return { field: 'dates', message: 'Only closures can repeat every month' };
+    if (!holiday.monthlyDates.length && !holiday.monthlyRules.length) {
+      return { field: 'dates', message: 'Add a day or weekday' };
+    }
+    for (let index = 0; index < holiday.monthlyDates.length; index += 1) {
+      const { from, to } = holiday.monthlyDates[index];
+      if (!/^(?:[1-9]|[12]\d|3[01])$/.test(String(from))) {
+        return { field: 'monthlyFrom', index, message: 'Pick a day from 1 to 31' };
+      }
+      if (to && (!/^(?:[1-9]|[12]\d|3[01])$/.test(String(to)) || Number(to) < Number(from))) {
+        return { field: 'monthlyTo', index, message: 'Pick a last day from the first day to 31' };
+      }
+    }
+    return null;
+  }
   if (!holiday.dates.length && !(holiday.yearly && holiday.rules.length)) {
     return { field: 'dates', message: 'Add a date' };
   }
@@ -366,7 +462,16 @@ function describeLegacyRow(row) {
   const interval = row.interval > 1 ? `, every ${nth(row.interval)} time` : '';
   let rule;
   if (row.freq === 'YEARLY') {
-    if (allDays) rule = `All of ${months}, every year`;
+    if (row.byday && row.bymonthday) {
+      const days = String(row.bymonthday).split(',').map(Number);
+      const first = Math.min(...days);
+      const last = Math.max(...days);
+      const span = last - first;
+      const dates = days.length === span + 1
+        ? `${first}${first === last ? '' : `–${last}`}` : days.join(', ');
+      const namedWeekdays = /^[A-Z]{2}$/.test(row.byday) ? `${weekdays}s` : weekdays;
+      rule = `${namedWeekdays} on ${months} ${dates}, every year`;
+    } else if (allDays) rule = `All of ${months}, every year`;
     else if (row.byday) rule = `Every ${weekdays} of ${months}`;
     else rule = `Every ${months} ${String(row.bymonthday).split(',').join(', ')}`;
   } else if (row.freq === 'MONTHLY') {
@@ -391,6 +496,13 @@ function describeLegacyRow(row) {
 // the 4th Thursday of November".
 export function describeHolidayDates(holiday) {
   if (holiday.legacy) return holiday.rows.map(describeLegacyRow).join('; ');
+  if (holiday.monthly) {
+    const ranges = holiday.monthlyDates.map(({ from, to }) =>
+      (from === to || !to ? nth(Number(from)) : `${nth(Number(from))} through ${nth(Number(to))}`));
+    const rules = holiday.monthlyRules.map(rule =>
+      `the ${weekLabel(rule.week)} ${rule.day}`);
+    return `Every month: ${joinWithAnd([...ranges, ...rules])}`;
+  }
   if (holiday.yearly) {
     const parts = [
       ...holiday.dates.map(describeYearlyDate),
@@ -423,7 +535,7 @@ export function describeHoliday(holiday) {
 }
 
 // Whether `holiday` replaces the regular hours on `date`, and how: 'once' for its one-off
-// dates, 'yearly' for a closure that repeats, or null.
+// dates, 'yearly' for a closure that repeats monthly or yearly, or null.
 export function holidayOn(holiday, date) {
   const rows = holidayRows(holiday).map(toApiRow);
   if (rows.some(row => coversDate(row, date))) return 'once';
