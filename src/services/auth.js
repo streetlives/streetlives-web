@@ -13,19 +13,29 @@ const getIdToken = () => {
 
 export const getAuthToken = () => getIdToken().then(idToken => idToken && idToken.toString());
 
+// The production Cognito pool spells the organization-ownership claim
+// "custom:organizations", while streetlives-api and the newer staging pool
+// spell it "custom:orgs". Reading both spellings only widens which tokens the
+// browser accepts; the browser never writes either claim. When both are
+// present the production spelling wins, so production behavior is unchanged.
+export const readOrganizationClaim = (payload) => {
+  const organizationsStr = (payload && payload['custom:organizations']) ||
+    (payload && payload['custom:orgs']);
+
+  if (!organizationsStr || !organizationsStr.length) {
+    return null;
+  }
+
+  return organizationsStr.split(',');
+};
+
 export const getUserOrganizations = () => getIdToken()
   .then((idToken) => {
     if (!idToken) {
       return null;
     }
 
-    const organizationsStr = idToken.payload['custom:organizations'];
-
-    if (!organizationsStr || !organizationsStr.length) {
-      return null;
-    }
-
-    return organizationsStr.split(',');
+    return readOrganizationClaim(idToken.payload);
   });
 
 export const isUserAdmin = () => getIdToken()
