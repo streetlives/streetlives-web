@@ -73,6 +73,31 @@ Should only be done after first running `REACT_APP_API_URL="<API URL>" npm run b
 
 Also, the [AWS CLI](https://aws.amazon.com/cli/) must be set up for this script to run successfully.
 
+### Staging Cognito configuration
+
+By default the app authenticates against the production Cognito user pool
+(`us-east-1_EvBbozIjd`) and its identity pool, which are baked into
+`src/app/aws-exports.js`. A build can instead be pointed at a different user
+pool — e.g. a staging pool that issues `custom:orgs` claims like
+streetlives-api expects — by setting the following environment variables at
+build time:
+
+* `REACT_APP_COGNITO_USER_POOL_ID` — the user pool id to authenticate against
+* `REACT_APP_COGNITO_USER_POOL_CLIENT_ID` — the app client for that pool
+* `REACT_APP_COGNITO_IDENTITY_POOL_ID` — optional identity pool id; leave
+  unset for staging, which needs no AWS credentials of its own
+
+The pool id and client id must be set together (setting only one fails the
+build with an error), and the identity pool requires the pair as well. With
+none of the variables set, the build uses the production resources above.
+
+```bash
+REACT_APP_COGNITO_USER_POOL_ID=<staging user pool id> \
+  REACT_APP_COGNITO_USER_POOL_CLIENT_ID=<staging app client id> \
+  REACT_APP_API_URL=<new staging API> \
+  npm run build
+```
+
 ## License
 
 This project is licensed under the MIT License - see the [LICENSE](LICENSE) file for details.
