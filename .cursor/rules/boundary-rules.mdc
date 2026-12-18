@@ -1,0 +1,20 @@
+---
+description: Agent operational boundaries for shared branches, workflows and deployment accounts
+alwaysApply: true
+---
+
+# Agent operational boundaries
+
+- Work only on agent-created `mason/*` feature branches. The approved rules-only delivery targets an unmerged PR to this repo's default `master`; never treat that as permission to merge or deploy. Confirm a safe base separately for future staging work.
+- Never commit, push, merge, reset or delete `master`, `develop`, `main`, `staging` or another person's branch without explicit, action-specific user approval.
+- AWS work is limited to new staging account `804253134887`. Production and old staging (`710263499164`) are off-limits unless explicitly authorized for a specific action. Verify STS identity and explicit region/profile; profile names alone are insufficient.
+- Do not edit team-owned workflows/actions, including `.github/workflows/deploy-test-on-develop-merge.yml`, `deploy-prod.yml`, `ci.yml` or `.github/actions/*`, without explicit approval. A new workflow reaching a protected environment is not a workaround.
+- Our cross-repo API staging publishers (`publish-staging-artifact.yml`, `publish-staging-migrator.yml`) may only be edited on agent-created `mason/*` branches for review; coordinate with [API PR #295](https://github.com/streetlives/streetlives-api/pull/295) if still open.
+- Protect production frontend hosting, DNS and external providers as well as AWS. Inspect triggers: a documentation-only merge may still deploy. Do not change production API endpoints or deploy bindings without approval.
+- Ask before deployments (including new-staging CDK), workflow dispatch/rerun, migrations, database mutations, merges, GitHub environment/secret/reviewer changes or ruleset changes. Never approve required-reviewer gates yourself.
+- Never print, fetch for display, commit or put secrets in logs, PRs or chat; prefer metadata-only checks. No fallback to production/master credentials.
+- Pass these boundaries to subagents; stop and ask if scope is unclear. Rules guide behavior; IAM and GitHub permissions enforce access.
+
+## Rationale
+
+[API PR #274](https://github.com/streetlives/streetlives-api/pull/274) and [PR #292](https://github.com/streetlives/streetlives-api/pull/292) were followed by old-staging 502/504 failures, repaired by [PR #294](https://github.com/streetlives/streetlives-api/pull/294). Preserve shared deployment paths and isolate new-staging work.
