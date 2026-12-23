@@ -1,0 +1,72 @@
+name: Deploy GoGetta staging site to the new account
+
+# Parallel to deploy-test-on-develop-merge.yml. That workflow still publishes
+# the live test.gogetta.nyc site in the source account. This one builds the
+# same staging app and uploads it to the new-account bucket created by
+# STREET-54. Keep both until DNS for test.gogetta.nyc is flipped.
+on:
+  push:
+    branches:
+      - master
+  # First upload, and later redeploys of master, without waiting for another
+  # merge. The job refuses to run from any other branch.
+  workflow_dispatch: {}
+
+permissions:
+  contents: read
+  id-token: write
+
+jobs:
+  deploy-new-staging-web:
+    if: github.ref == 'refs/heads/master'
+    runs-on: ubuntu-latest
+    environment: CI_CD_PIPELINE
+
+    steps:
+      - name: Checkout master
+        uses: actions/checkout@v4
+        with:
+          ref: master
+
+      - name: Set up Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: '20'
+          cache: npm
+
+      - name: Install dependencies
+        run: npm ci --legacy-peer-deps
+
+      - name: Configure AWS credentials
+        uses: aws-actions/configure-aws-credentials@v4
+        with:
+          # New staging account. Do not use CI_CD_PIPELINE's AWS_ACCESS_KEY_ID:
+          # those keys publish the old source-account site.
+          role-to-assume: arn:aws:iam::804253134887:role/streetlives-web-github-staging-publisher
+          aws-region: us-east-1
+
+      - name: Guard the deploy identity and target
+        run: |
+          set -euo pipefail
+          account="$(aws sts get-caller-identity --query Account --output text)"
+          if [ "$account" != "804253134887" ]; then
+            echo "::error::Refusing to publish: authenticated as account $account."
+            exit 1
+          fi
+          bucket="staging-streetlives-web"
+          distribution="EFLI1906JTUZG"
+          if [ "$bucket" = "streetlives-web-stag" ] || [ "$distribution" = "E147V24YAA2KKQ" ]; then
+            echo "::error::Refusing to publish: this workflow must not target the source-account site."
+            exit 1
+          fi
+
+      - name: Build and upload the staging site
+        env:
+          REACT_APP_GMAPS_API_KEY: ${{ secrets.REACT_APP_GMAPS_API_KEY_STAGING }}
+          REACT_APP_API_URL: https://rdxk79h7wa.execute-api.us-east-1.amazonaws.com/Stage
+          REACT_APP_ENVIRONMENT: staging
+        run: |
+          set -euo pipefail
+          npm run build
+          aws s3 sync ./build "s3://staging-streetlives-web/" --delete
+          aws cloudfront create-invalidation --distribution-id EFLI1906JTUZG --paths '/*'
