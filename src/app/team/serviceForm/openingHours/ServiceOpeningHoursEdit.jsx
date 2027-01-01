@@ -31,6 +31,7 @@ const ALL_DAY_ATOMS = DAYS.map(day => newAtom({
 }));
 
 const STATUS_OPTIONS = [
+  { value: NOTHING_ACTIVE, label: 'No hours' },
   { value: IS_CLOSED, label: 'Closed' },
   { value: IS_247_ACTIVE, label: 'Open 24/7' },
   { value: IS_NOT_247_ACTIVE, label: 'Set hours' },
@@ -478,7 +479,6 @@ class ServiceOpeningHours extends Component {
     let status = 'No changes yet';
     if (!valid) status = `! ${problems} thing${problems === 1 ? '' : 's'} to fix before saving`;
     else if (dirty) status = 'Unsaved changes';
-    if (this.state.active === NOTHING_ACTIVE) status = 'Pick Closed, Open 24/7 or Set hours';
 
     return (
       <div className={`oh-savebar${valid ? '' : ' is-invalid'}`}>
@@ -492,7 +492,7 @@ class ServiceOpeningHours extends Component {
           disabled={!valid}
           onClick={this.updateValue}
         >
-          Save hours
+          Save
         </button>
       </div>
     );
@@ -514,10 +514,13 @@ class ServiceOpeningHours extends Component {
             label="Service status"
             value={active}
             options={STATUS_OPTIONS}
-            onChange={value => this.onSelect(value === active ? NOTHING_ACTIVE : value)}
+            onChange={value => value !== active && this.onSelect(value)}
           />
         </div>
         {showsCalendar && this.renderSummary()}
+        {active === NOTHING_ACTIVE && (
+          <p className="oh-help">This service has no hours. No hours will show to clients.</p>
+        )}
         {active === IS_CLOSED && (
           <p className="oh-help">This service is closed. Its hours won&apos;t show to clients.</p>
         )}
