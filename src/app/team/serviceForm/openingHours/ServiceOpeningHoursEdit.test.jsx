@@ -5,7 +5,7 @@ import PatternDrawer from './PatternDrawer';
 import { NoteInput } from './controls';
 import { DAYS } from '../../../../Constants';
 import {
-  groupAtoms, describeCard, updateCard, updateRange, cardOnDay,
+  groupAtoms, describeCard, updateCard, updateRange, cardOnDay, nyToday,
 } from './recurrence';
 import { newHoliday, newDate } from './holidays';
 
@@ -48,7 +48,9 @@ describe('ServiceOpeningHoursEdit', () => {
   });
 
   it('keeps a 24/7 service with a holiday closure as 24/7', () => {
-    const christmas = { closed: true, validFrom: '2026-12-25', validTo: '2026-12-25' };
+    // Next year's, so the closure is still to come whenever the test runs.
+    const date = `${Number(nyToday().slice(0, 4)) + 1}-12-25`;
+    const christmas = { closed: true, validFrom: date, validTo: date };
     const wrapper = render([...allDayEveryDay(), christmas], true);
 
     expect(wrapper.state('active')).toBe(0);
