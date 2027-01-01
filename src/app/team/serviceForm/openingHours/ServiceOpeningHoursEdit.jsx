@@ -31,6 +31,7 @@ const ALL_DAY_ATOMS = DAYS.map(day => newAtom({
 }));
 
 const STATUS_OPTIONS = [
+  { value: NOTHING_ACTIVE, label: 'No hours' },
   { value: IS_CLOSED, label: 'Closed' },
   { value: IS_247_ACTIVE, label: 'Open 24/7' },
   { value: IS_NOT_247_ACTIVE, label: 'Set hours' },
@@ -282,13 +283,15 @@ class ServiceOpeningHours extends Component {
     : this.state.schedule);
 
   getHoursToSave = () => {
-    const { active } = this.state;
-    if (!this.props.supportsRecurrence || (active !== IS_NOT_247_ACTIVE && active !== IS_247_ACTIVE)) {
-      return splitOvernightHours(this.state.hours);
-    }
+    if (!this.savesSchedule()) return splitOvernightHours(this.state.hours);
     // Overnight hours stay one row: the occurrence belongs to the day it starts on.
     return applySchedule(this.getSchedule());
   };
+
+  // Whether saving sends the schedule (the week and the holidays), as Open 24/7 and Set hours
+  // do, rather than the plain hours that No hours and Closed send.
+  savesSchedule = () => this.props.supportsRecurrence &&
+    (this.state.active === IS_NOT_247_ACTIVE || this.state.active === IS_247_ACTIVE);
 
   updateValue = e => this.props.updateValue(
     this.getHoursToSave(),
@@ -355,6 +358,8 @@ class ServiceOpeningHours extends Component {
   isValid() {
     const { active, hours } = this.state;
     if (!this.props.supportsRecurrence) return checkAllHoursValid(hours);
+    // No hours and Closed save neither the week nor the holidays, so those can't block them.
+    if (!this.savesSchedule()) return true;
     const schedule = this.getSchedule();
     const cards = groupAtoms(schedule.atoms);
     return (active !== IS_NOT_247_ACTIVE || cards.length + schedule.holidays.length > 0) &&
@@ -366,8 +371,7 @@ class ServiceOpeningHours extends Component {
   // How many things stop the hours being saved, for the save bar.
   countProblems() {
     const { active } = this.state;
-    if (active === NOTHING_ACTIVE) return 1;
-    if (active === IS_CLOSED) return 0;
+    if (!this.savesSchedule()) return 0;
     const schedule = this.getSchedule();
     const cards = groupAtoms(schedule.atoms);
     const isEmpty = active === IS_NOT_247_ACTIVE &&
@@ -478,7 +482,6 @@ class ServiceOpeningHours extends Component {
     let status = 'No changes yet';
     if (!valid) status = `! ${problems} thing${problems === 1 ? '' : 's'} to fix before saving`;
     else if (dirty) status = 'Unsaved changes';
-    if (this.state.active === NOTHING_ACTIVE) status = 'Pick Closed, Open 24/7 or Set hours';
 
     return (
       <div className={`oh-savebar${valid ? '' : ' is-invalid'}`}>
@@ -492,7 +495,7 @@ class ServiceOpeningHours extends Component {
           disabled={!valid}
           onClick={this.updateValue}
         >
-          Save hours
+          Save
         </button>
       </div>
     );
@@ -514,10 +517,13 @@ class ServiceOpeningHours extends Component {
             label="Service status"
             value={active}
             options={STATUS_OPTIONS}
-            onChange={value => this.onSelect(value === active ? NOTHING_ACTIVE : value)}
+            onChange={value => value !== active && this.onSelect(value)}
           />
         </div>
         {showsCalendar && this.renderSummary()}
+        {active === NOTHING_ACTIVE && (
+          <p className="oh-help">This service has no hours. No hours will show to clients.</p>
+        )}
         {active === IS_CLOSED && (
           <p className="oh-help">This service is closed. Its hours won&apos;t show to clients.</p>
         )}

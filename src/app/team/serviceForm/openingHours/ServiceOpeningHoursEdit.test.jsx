@@ -2,10 +2,10 @@ import React from 'react';
 import { shallow } from 'enzyme';
 import ServiceOpeningHoursEdit from './ServiceOpeningHoursEdit';
 import PatternDrawer from './PatternDrawer';
-import { NoteInput } from './controls';
+import { NoteInput, Segmented } from './controls';
 import { DAYS } from '../../../../Constants';
 import {
-  groupAtoms, describeCard, updateCard, updateRange, cardOnDay,
+  groupAtoms, describeCard, updateCard, updateRange, cardOnDay, nyToday,
 } from './recurrence';
 import { newHoliday, newDate } from './holidays';
 
@@ -48,7 +48,9 @@ describe('ServiceOpeningHoursEdit', () => {
   });
 
   it('keeps a 24/7 service with a holiday closure as 24/7', () => {
-    const christmas = { closed: true, validFrom: '2026-12-25', validTo: '2026-12-25' };
+    // Next year's, so the closure is still to come whenever the test runs.
+    const date = `${Number(nyToday().slice(0, 4)) + 1}-12-25`;
+    const christmas = { closed: true, validFrom: date, validTo: date };
     const wrapper = render([...allDayEveryDay(), christmas], true);
 
     expect(wrapper.state('active')).toBe(0);
@@ -301,5 +303,97 @@ describe('ServiceOpeningHoursEdit', () => {
     expect(wrapper.state('exceptionRequest')).toEqual({ index: 2 });
     wrapper.instance().onExceptionRequestHandled();
     expect(wrapper.state('exceptionRequest')).toBeNull();
+  });
+
+  describe('status buttons', () => {
+    const clash = [
+      saturday,
+      {
+        ...saturday, freq: 'MONTHLY', byday: '1SA', opensAt: '16:00', closesAt: '20:00',
+      },
+    ];
+    // Clicks a status button as a specialist would.
+    const pick = (wrapper, label) => {
+      const segmented = wrapper.find(Segmented);
+      segmented.prop('onChange')(segmented.prop('options').find(o => o.label === label).value);
+      wrapper.update();
+    };
+    const selected = (wrapper) => {
+      const segmented = wrapper.find(Segmented);
+      return segmented.prop('options').find(o => o.value === segmented.prop('value')).label;
+    };
+
+    it('offers No hours first, and selects it for a service with no hours', () => {
+      const wrapper = render([], false);
+
+      expect(wrapper.find(Segmented).prop('options').map(o => o.label))
+        .toEqual(['No hours', 'Closed', 'Open 24/7', 'Set hours']);
+      expect(selected(wrapper)).toBe('No hours');
+      expect(wrapper.html()).toContain('This service has no hours.');
+    });
+
+    it('saves No hours as an empty list', () => {
+      const updateValue = jest.fn();
+      const wrapper = render([saturday], false, updateValue);
+
+      pick(wrapper, 'No hours');
+      expect(wrapper.instance().isValid()).toBe(true);
+      wrapper.instance().updateValue();
+      expect(updateValue.mock.calls[0][0]).toEqual([]);
+    });
+
+    it('saves No hours and Closed even when the week or holidays left behind are invalid', () => {
+      const updateValue = jest.fn();
+      const wrapper = render(clash, false, updateValue);
+      wrapper.instance().onHolidays([newHoliday()]);
+      expect(wrapper.instance().isValid()).toBe(false);
+
+      pick(wrapper, 'No hours');
+      expect(wrapper.instance().isValid()).toBe(true);
+      expect(wrapper.find('.oh-savebar button.oh-primary').prop('disabled')).toBe(false);
+      wrapper.instance().updateValue();
+
+      pick(wrapper, 'Closed');
+      expect(wrapper.instance().isValid()).toBe(true);
+      wrapper.instance().updateValue();
+
+      expect(updateValue.mock.calls.map(([hours]) => hours)).toEqual([[], [{ closed: true }]]);
+    });
+
+    it('keeps a selected status when it is clicked again', () => {
+      const wrapper = render([saturday], false);
+
+      ['Closed', 'No hours', 'Open 24/7', 'Set hours'].forEach((label) => {
+        pick(wrapper, label);
+        pick(wrapper, label);
+        expect(selected(wrapper)).toBe(label);
+      });
+      expect(cardsOf(wrapper).map(describeCard)).toEqual(['Sat: 9AM to 5PM']);
+    });
+
+    it('brings back the week, still checked, when switching back to Set hours', () => {
+      const wrapper = render(clash, false);
+
+      pick(wrapper, 'No hours');
+      pick(wrapper, 'Set hours');
+      expect(cardsOf(wrapper)).toHaveLength(2);
+      expect(wrapper.instance().isValid()).toBe(false);
+    });
+
+    it('saves what the last status picked says', () => {
+      const updateValue = jest.fn();
+      const wrapper = render([saturday], false, updateValue);
+
+      pick(wrapper, 'Open 24/7');
+      wrapper.instance().updateValue();
+      pick(wrapper, 'Set hours');
+      wrapper.instance().updateValue();
+
+      const [allDay, week] = updateValue.mock.calls.map(([hours]) => hours);
+      expect(allDay).toHaveLength(7);
+      expect(allDay.every(row => row.opensAt === '00:00' && row.closesAt === '23:59')).toBe(true);
+      expect(week).toHaveLength(1);
+      expect(week[0]).toMatchObject({ weekday: 'Saturday', opensAt: '09:00', closesAt: '17:00' });
+    });
   });
 });
